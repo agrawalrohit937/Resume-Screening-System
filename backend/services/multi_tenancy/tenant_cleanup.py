@@ -104,3 +104,25 @@ async def purge_orphaned_tenant_if_needed(
     except Exception as e:
         logger.warning("Failed to check orphaned tenant", tenant_id=tenant_id, error=str(e))
     return False
+
+
+async def cleanup_logo_file(logo_url: Optional[str]) -> bool:
+    """Best-effort cleanup of a replaced company logo asset (Cloudinary or external)."""
+    if not logo_url or not isinstance(logo_url, str):
+        return False
+    logo_clean = logo_url.strip()
+    if not logo_clean or logo_clean.startswith("data:image/"):
+        return False
+
+    try:
+        if "cloudinary.com" in logo_clean:
+            from services.cloudinary_service import delete_file, extract_public_id_from_url
+
+            public_id = extract_public_id_from_url(logo_clean)
+            if public_id:
+                await delete_file(public_id, resource_type="image")
+                return True
+    except Exception as e:
+        logger.warning("Failed to clean up old company logo", logo_url=logo_clean, error=str(e))
+
+    return False

@@ -61,11 +61,12 @@ class CompanyRepository:
                 await session.refresh(existing)
                 return _company_to_dict(existing)
             else:
+                if not clean_data.get("company_name"):
+                    clean_data["company_name"] = data.get("company_name") or "CareerShala"
                 new_company = Company(
                     id=gen_uuid_str(),
                     tenant_id=tenant_id,
-                    company_name=data.get("company_name", "CareerShala"),
-                    **clean_data
+                    **clean_data,
                 )
                 session.add(new_company)
                 await session.commit()
