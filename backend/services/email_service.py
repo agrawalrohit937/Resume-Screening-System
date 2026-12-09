@@ -129,9 +129,14 @@ class EmailService:
             return {"sent": False, "error": "BREVO_API_KEY is not configured"}
 
         default_sender = settings.mail_sender
+        resolved_sender_email = sender_email or default_sender["email"]
+        if not resolved_sender_email:
+            logger.error("MAIL_FROM_EMAIL is not configured", to=to_email, subject=subject)
+            return {"sent": False, "error": "MAIL_FROM_EMAIL is not configured"}
+
         sender_info = {
             "name": sender_name or default_sender["name"],
-            "email": sender_email or default_sender["email"],
+            "email": resolved_sender_email,
         }
         payload: Dict[str, Any] = {
             "sender": sender_info,

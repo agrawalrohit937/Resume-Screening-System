@@ -60,7 +60,8 @@ class OTPService:
         )
 
         # Purpose branching now lives in EmailService's dispatch table, not here.
-        if not getattr(settings, "BREVO_API_KEY", None):
+        has_brevo_key = bool(getattr(settings, "BREVO_API_KEY", None))
+        if not has_brevo_key:
             logger.warning(
                 "🔑 [DEV MODE] Brevo API Key not configured. OTP generated for %s (purpose=%s): %s",
                 email,
@@ -68,7 +69,13 @@ class OTPService:
                 otp_plain,
             )
 
-        await self.email_service.send_otp(email, full_name, otp_plain, purpose)
+        sent = await self.email_service.send_otp(email, full_name, otp_plain, purpose)
+        if has_brevo_key and not sent:
+            logger.error("Failed to dispatch OTP email", email=email, purpose=purpose.value)
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to send verification email right now. Please try again shortly.",
+            )
 
     async def verify(self, email: str, purpose: OTPPurpose, otp_input: str) -> None:
         """Raises HTTPException on any failure. Marks the OTP consumed on success."""
