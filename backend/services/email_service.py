@@ -129,10 +129,12 @@ class EmailService:
             return {"sent": False, "error": "BREVO_API_KEY is not configured"}
 
         default_sender = settings.mail_sender
-        resolved_sender_email = sender_email or default_sender["email"]
-        if not resolved_sender_email:
-            logger.error("MAIL_FROM_EMAIL is not configured", to=to_email, subject=subject)
-            return {"sent": False, "error": "MAIL_FROM_EMAIL is not configured"}
+        resolved_sender_email = (
+            sender_email
+            or default_sender["email"]
+            or getattr(settings, "SUPPORT_EMAIL", None)
+            or "support@careershala.tech"
+        )
 
         sender_info = {
             "name": sender_name or default_sender["name"],
@@ -997,7 +999,6 @@ async def send_job_alert_email(
         raw_loc = str(job.get("location") or "Remote").strip()
         raw_mode = str(job.get("work_mode") or job.get("job_type") or job.get("type") or "").strip()
         salary = escape(str(job.get("salary_range") or job.get("salary") or "")) if (job.get("salary_range") or job.get("salary")) else None
-        match_score = int(round(float(job.get("match_score", 85))))
         job_id = str(job.get("id") or job.get("_id") or "")
         job_url = f"{frontend_url}/jobs?jobId={job_id}" if job_id else f"{frontend_url}/jobs"
 
@@ -1083,11 +1084,6 @@ async def send_job_alert_email(
                             {company}
                         </div>
                     </td>
-                    <td valign="top" align="right" style="text-align:right;width:86px;">
-                        <span style="display:inline-block;background-color:#ecfdf5;border:1px solid #a7f3d0;color:#047857;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap;">
-                            {match_score}% Match
-                        </span>
-                    </td>
                 </tr>
             </table>
 
@@ -1138,12 +1134,11 @@ async def send_job_alert_email(
         comp = j.get("company_name", "CareerShala Partner")
         loc = j.get("location", "Remote")
         mode = j.get("work_mode", "")
-        score = j.get("match_score", 85)
         jid = str(j.get("id") or j.get("_id") or "")
         jurl = f"{frontend_url}/jobs?jobId={jid}" if jid else f"{frontend_url}/jobs"
 
         loc_str = f"Location: {loc} ({mode})" if mode else f"Location: {loc}"
-        text_lines.append(f"- {title} at {comp} ({score}% Match)")
+        text_lines.append(f"- {title} at {comp}")
         text_lines.append(f"  {loc_str}")
         if j.get("salary_range") or j.get("salary"):
             text_lines.append(f"  Salary: {j.get('salary_range') or j.get('salary')}")

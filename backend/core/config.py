@@ -169,7 +169,7 @@ class Settings(BaseSettings):
 
     @property
     def mail_sender(self) -> dict:
-        email = self.MAIL_FROM_EMAIL
+        email = self.MAIL_FROM_EMAIL or self.SUPPORT_EMAIL or "support@careershala.tech"
         name = self.MAIL_FROM_NAME
         return {"name": name, "email": email}
 
