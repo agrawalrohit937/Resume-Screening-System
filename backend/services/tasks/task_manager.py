@@ -33,9 +33,8 @@ class TaskManager:
         Space: O(N_tasks) for active idempotency keys and DLQ entries.
     """
 
-    def __init__(self, db: Any = None, redis_client: Any = None):
+    def __init__(self, db: Any = None):
         self.db = db
-        self.redis = redis_client
         self._dlq_collection_name = "task_dlq"
         self._idempotency_collection_name = "task_idempotency"
 
