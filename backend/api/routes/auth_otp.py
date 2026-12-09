@@ -57,7 +57,7 @@ async def signup(
     TokenResponse (tokens + user) immediately. It now returns {success, message, email}
     and the frontend must navigate to /verify-email.
     """
-    email = payload.email.lower()
+    email = payload.email.strip().lower()
 
     existing = await user_repo.get_by_email(email)
     if existing and existing.email_verified:
@@ -202,7 +202,7 @@ async def verify_email(
     otp_repo: OTPRepository = Depends(get_otp_repo),
 ):
     """Verifies signup OTP, activates the account, deletes the OTP, and logs the user in."""
-    email = payload.email.lower()
+    email = payload.email.strip().lower()
     user = await user_repo.get_by_email(email)
     if not user:
         raise HTTPException(status_code=404, detail="Account not found.")
@@ -225,7 +225,7 @@ async def resend_otp(
     otp_service: OTPService = Depends(get_otp_service),
 ):
     """Resend an OTP for signup verification, login verification, or password reset."""
-    email = payload.email.lower()
+    email = payload.email.strip().lower()
     try:
         purpose = OTPPurpose(payload.purpose)
     except ValueError:
@@ -255,7 +255,7 @@ async def login(
     challenge is issued instead of tokens (requires_otp: true + challenge_token).
     Complete the login via POST /auth/verify-login-otp.
     """
-    user = await user_repo.get_by_email(payload.email.lower())
+    user = await user_repo.get_by_email(payload.email.strip().lower())
     if not user or not (await verify_password_async(payload.password, user.hashed_password)):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -357,7 +357,7 @@ async def forgot_password(
     otp_service: OTPService = Depends(get_otp_service),
 ):
     """Sends a password-reset OTP. Always returns success to avoid leaking account existence."""
-    email = payload.email.lower()
+    email = payload.email.strip().lower()
     user = await user_repo.get_by_email(email)
     if user:
         await otp_service.issue(email, user.full_name, OTPPurpose.PASSWORD_RESET)
@@ -372,7 +372,7 @@ async def verify_reset_otp(
     otp_service: OTPService = Depends(get_otp_service),
 ):
     """Verifies the reset OTP and returns a short-lived reset_token for POST /auth/reset-password."""
-    email = payload.email.lower()
+    email = payload.email.strip().lower()
     user = await user_repo.get_by_email(email)
     if not user:
         raise HTTPException(status_code=400, detail="Invalid code or email.")
@@ -399,7 +399,7 @@ async def reset_password(
         raise HTTPException(status_code=401, detail="Invalid or expired reset session. Please start over.")
 
     email = claims.get("sub", "").lower()
-    if email != payload.email.lower():
+    if email != payload.email.strip().lower():
         raise HTTPException(status_code=400, detail="Email mismatch for this reset session.")
 
     user = await user_repo.get_by_email(email)
