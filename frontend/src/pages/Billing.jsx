@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useMemo, useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
 import {
@@ -233,6 +234,7 @@ function InvoiceReceiptModal({ invoice, user, onClose }) {
 }
 
 export default function Billing() {
+  const navigate = useNavigate()
   const { user, refreshUser } = useAuth()
   const [recoveryBanner, setRecoveryBanner] = useState(null)
   const [showCancelModal, setShowCancelModal] = useState(false)
@@ -443,7 +445,7 @@ export default function Billing() {
           </div>
 
           <button
-            onClick={() => (window.location.href = `/premium?coupon=${recoveryBanner.offer?.promo_code || ''}`)}
+            onClick={() => navigate(`/premium?coupon=${recoveryBanner.offer?.promo_code || ''}`)}
             className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md transition flex items-center gap-2 shrink-0 active:scale-95"
           >
             {recoveryBanner.offer?.discount_pct > 0 ? 'Claim Offer & Renew' : 'Retry Payment'} <ArrowRight size={14} />
@@ -504,7 +506,7 @@ export default function Billing() {
 
             <div className="mt-6 space-y-2">
               <button 
-                onClick={() => (window.location.href = '/premium')}
+                onClick={() => navigate('/premium')}
                 className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-slate-900 text-white hover:bg-slate-800 transition-colors shadow-sm"
               >
                 {isFree ? 'Upgrade to Premium ✨' : 'Change Plan'}
