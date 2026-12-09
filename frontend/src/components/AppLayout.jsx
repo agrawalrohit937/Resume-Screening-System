@@ -72,7 +72,7 @@ function MobileHeader({ onMenuToggle }) {
     ? (localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context'))
     : null
   const hasEmployerRole = isExecutive || isRecruiterRole || isInterviewerRole || isPlatformAdmin
-  const isEmployerContext = savedContext === 'employer' || (!savedContext && hasEmployerRole)
+  const isEmployerContext = isPlatformAdmin || savedContext === 'employer' || (!savedContext && hasEmployerRole)
 
   let homeRoute = '/dashboard'
   if (isEmployerContext) {

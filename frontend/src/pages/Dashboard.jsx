@@ -63,6 +63,13 @@ export default function Dashboard() {
     const hasEnterpriseRole = userRoles.some((r) => ENTERPRISE_ROLES.includes(r))
     const savedCtx = localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context')
 
+    const isAdmin = userRoles.includes('admin') || userRoles.includes('platform_admin')
+    if (isAdmin) {
+      try { localStorage.setItem('careershala_view_context', 'employer') } catch (_) {}
+      navigate('/admin', { replace: true })
+      return
+    }
+
     if (hasEnterpriseRole && savedCtx !== 'candidate') {
       if (userRoles.includes('admin') || userRoles.includes('platform_admin')) {
         navigate('/admin', { replace: true })
