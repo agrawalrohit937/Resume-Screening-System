@@ -184,6 +184,16 @@ export function AuthProvider({ children }) {
     localStorage.setItem("refresh_token", data.refresh_token)
     if (data?.user) {
       try { localStorage.setItem("careershala_user", JSON.stringify(data.user)) } catch (_) {}
+      const userRoles = [
+        ...(Array.isArray(data.user.roles) ? data.user.roles : []),
+        data.user.role,
+      ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
+      if (userRoles.includes('admin') || userRoles.includes('platform_admin')) {
+        try {
+          localStorage.setItem("admin_view_mode", "admin")
+          localStorage.setItem("careershala_view_context", "employer")
+        } catch (_) {}
+      }
     }
     if (data?.user?.tenant_id && data.user.tenant_id !== 'default') {
       localStorage.setItem("tenant_id", data.user.tenant_id)

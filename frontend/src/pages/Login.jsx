@@ -36,7 +36,13 @@ export function getSmartRedirectPath(userRoles, preferredRole = null) {
     return '/recruiter/dashboard'
   }
 
-  // 1. If user has an enterprise role:
+  // 1. Admin always goes to /admin
+  if (normalised.includes('admin') || normalised.includes('platform_admin')) {
+    try { localStorage.setItem('careershala_view_context', 'employer') } catch (_) {}
+    return '/admin'
+  }
+
+  // 2. If user has an enterprise role:
   if (hasEnterpriseRole) {
     // Only return candidate dashboard if user specifically logged in as candidate on a dual-role account
     if (preferredRole === 'candidate' && normalised.includes('candidate') && savedCtx === 'candidate') {

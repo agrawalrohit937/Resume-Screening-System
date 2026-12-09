@@ -106,6 +106,7 @@ const Navbar = memo(function Navbar({ onMenuToggle, sidebarCollapsed }) {
   }, [user])
 
   const isStaffOrEmployer = useMemo(() => {
+    if (userRoles.includes('admin') || userRoles.includes('platform_admin')) return true
     const staffRoles = ['recruiter', 'interviewer', 'executive', 'exec', 'admin', 'platform_admin', 'employer']
     const hasStaffRole = userRoles.some((r) => staffRoles.includes(r))
     const savedContext = typeof window !== 'undefined'

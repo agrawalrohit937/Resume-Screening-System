@@ -78,14 +78,15 @@ function PublicRoute({ children }) {
 
   const savedCtx = localStorage.getItem('careershala_view_context')
   const ENTERPRISE = ['admin', 'platform_admin', 'executive', 'exec', 'recruiter', 'interviewer']
+  const isAdmin = userRoles.includes('admin') || userRoles.includes('platform_admin')
   const hasEnterprise = userRoles.some((r) => ENTERPRISE.includes(r))
   const isPureCandidate = !hasEnterprise
-  const isDualRoleCandidate = hasEnterprise && userRoles.includes('candidate') && savedCtx === 'candidate'
+  const isDualRoleCandidate = !isAdmin && hasEnterprise && userRoles.includes('candidate') && savedCtx === 'candidate'
 
   const getPath = () => {
+    if (isAdmin) return '/admin'
     if (isPureCandidate || isDualRoleCandidate) return '/dashboard'
     if (hasEnterprise) {
-      if (userRoles.includes('admin') || userRoles.includes('platform_admin')) return '/admin'
       if (userRoles.includes('interviewer') && !userRoles.some((r) => ['executive', 'exec', 'recruiter'].includes(r))) {
         return '/interviewer/dashboard'
       }
