@@ -10,7 +10,7 @@
       "destination": "https://careershala-hghwgae4ebesdsb3.centralindia-01.azurewebsites.net/mcp/$1"
     },
     {
-      "source": "/((?!.*\\.).*)",
+      "source": "/(.*)",
       "destination": "/index.html"
     }
   ],
