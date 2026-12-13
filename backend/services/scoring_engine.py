@@ -1,21 +1,13 @@
 """
-Scoring Engine — Unified Multi-Factor ATS & Reranking Scoring Architecture.
+Scoring Engine — Unified Multi-Factor ATS & Reranking Scoring Architecture (v2.3.0).
 
-Phase 1-8 of Budget-Smart ATS Overhaul:
 - Single unified entrypoint: `score_resume(resume, jd, mode="candidate" | "recruiter")`
-- Parameterized scoring weights via `WeightProfile` dataclass:
-  * Candidate Mode: 80% Strict Math (70% Skills, 15% Experience, 15% Education) + 20% Semantic Vector Match
-  * Recruiter Mode: 60% Strict Math (50% Skills, 30% Experience, 20% Education) + 40% Semantic Vector Match
-- Split 3-State Eligibility: 'eligible', 'ineligible', 'unverified' surfaced independently from natural quality scores.
+- Parameterized scoring weights via `WeightProfile` dataclass (`strict_weight=1.00`, `semantic_weight=0.00`):
+  * Candidate Mode: 65% Skills, 20% Experience, 15% Education
+  * Recruiter Mode: 60% Skills, 25% Experience, 15% Education (with hard knockout enforcement)
+- Split 3-State Eligibility: 'eligible', 'ineligible', 'unverified' surfaced independently from quality scores.
 - Dynamic fresher weight shift: automatically redistributes experience weight to skills, projects, and education.
 - Reproducible snapshot metadata: input hashes, feature vector hashes, ontology version, embedding model version.
-
-Changelog (v2.2.0):
-- Hard/soft check decoupling: only hard requirements can flip eligibility status to 'unverified' or 'ineligible'.
-- String resume fallback: extracts deterministic skills and structured fields when raw string is supplied.
-- Skills-first / trade education: roles without degree requirements cleanly receive full 1.0 education credit.
-- Required vs preferred years: respects 'years_is_required' and text cues without false knockout.
-- Degree rank caching & gc.collect() overhead elimination.
 """
 
 from __future__ import annotations
@@ -38,12 +30,6 @@ from services.scoring.experience_model import calculate_effective_experience
 from services.scoring.features import extract_scoring_features
 from services.embedding_service import embedding_model, EMBEDDING_MODEL_VERSION
 import core.feature_flags as ff
-from core.feature_flags import (
-    FEATURE_CRITICALITY_WEIGHTING,
-    FEATURE_MULTI_VECTOR_EMBEDDING,
-    FEATURE_REAL_EXPERIENCE_MODEL,
-    FEATURE_PROJECTS_SCORING,
-)
 
 def _record_metrics(start_t: float, status: str) -> None:
     pass
@@ -280,7 +266,7 @@ def _skills_score(
 
     # Precomputed JD criticality index (only used when structured lists are absent)
     jd_index = None
-    if not has_structured_lists and FEATURE_CRITICALITY_WEIGHTING and jd_source:
+    if not has_structured_lists and jd_source:
         if isinstance(jd_source, JDCriticalityIndex):
             jd_index = jd_source
         elif isinstance(jd_source, str) and jd_source.strip():
@@ -407,7 +393,7 @@ def _compute_experience(
     """
     Computes experience score (normalized 0.0 - 1.0) and optional ExperienceProfile.
     Uses real experience model (calendar merge, 8-yr half-life decay, role relevance, gap tracking)
-    when FEATURE_REAL_EXPERIENCE_MODEL is True and work experience data is present.
+    when work experience data is present.
     """
     if min_years is not None:
         required_exp = max(0.0, float(min_years))
@@ -415,7 +401,7 @@ def _compute_experience(
         years_req = _extract_years_requirement(jd_text)
         required_exp = years_req[0] if years_req else 0.0
 
-    if FEATURE_REAL_EXPERIENCE_MODEL and (extracted_data.get("experience") or extracted_data.get("work_experience")):
+    if extracted_data.get("experience") or extracted_data.get("work_experience"):
         try:
             profile = calculate_effective_experience(
                 extracted_data=extracted_data,
@@ -797,27 +783,25 @@ def _evaluate_eligibility(
             )
 
     # Pluggable Credential Verification Layer
-    from core.feature_flags import FEATURE_CREDENTIAL_VERIFICATION
-    if FEATURE_CREDENTIAL_VERIFICATION:
-        try:
-            from services.credential_service import evaluate_credential_eligibility, parse_candidate_credentials
-            req_creds = []
-            if isinstance(job, dict):
-                req_creds = job.get("required_credentials", []) or []
-            elif job is not None:
-                req_creds = getattr(job, "required_credentials", []) or []
+    try:
+        from services.credential_service import evaluate_credential_eligibility, parse_candidate_credentials
+        req_creds = []
+        if isinstance(job, dict):
+            req_creds = job.get("required_credentials", []) or []
+        elif job is not None:
+            req_creds = getattr(job, "required_credentials", []) or []
 
-            if req_creds:
-                cand_creds = parse_candidate_credentials(extracted_data)
-                cred_checks, cred_reasons, cred_advisories = evaluate_credential_eligibility(
-                    candidate_credentials=cand_creds,
-                    required_credentials=req_creds,
-                )
-                checks.extend(cred_checks)
-                reasons.extend(cred_reasons)
-                advisories.extend(cred_advisories)
-        except Exception as e:
-            logger.debug("Failed evaluating credential eligibility", error=str(e))
+        if req_creds:
+            cand_creds = parse_candidate_credentials(extracted_data)
+            cred_checks, cred_reasons, cred_advisories = evaluate_credential_eligibility(
+                candidate_credentials=cand_creds,
+                required_credentials=req_creds,
+            )
+            checks.extend(cred_checks)
+            reasons.extend(cred_reasons)
+            advisories.extend(cred_advisories)
+    except Exception as e:
+        logger.debug("Failed evaluating credential eligibility", error=str(e))
 
     # Recruiter Eligibility Checks (driven by job fields, supports dict or object)
     if job is not None:
@@ -914,19 +898,17 @@ def _evaluate_eligibility(
                 _record_check(checks, reasons, advisories, "language_requirements", f"Languages: {', '.join(req_langs)}", lang_passed, "soft", lang_obs, ["languages"], "job_language_spec")
 
     # Domain Occupation Adapter Rules (Healthcare, Legal, Trades, etc.)
-    from core.feature_flags import FEATURE_OCCUPATION_ADAPTERS
-    if FEATURE_OCCUPATION_ADAPTERS:
-        try:
-            from services.scoring.adapters.registry import detect_occupation_adapter
-            job_obj = job if job is not None else {"title": "", "description": jd_text}
-            title = str(job_obj.get("title") or "") if isinstance(job_obj, dict) else str(getattr(job_obj, "title", "") or "")
-            occ_code = job_obj.get("occupation_code") if isinstance(job_obj, dict) else getattr(job_obj, "occupation_code", None)
-            adapter = detect_occupation_adapter(job_title=title, jd_text=jd_text, occupation_code=occ_code)
-            for rule in adapter.eligibility_rules(job_obj):
-                passed, observed, evidence = rule.evaluate(extracted_data, job_obj)
-                _record_check(checks, reasons, advisories, rule.rule_id, rule.label, passed, rule.severity, observed, evidence, rule.source)
-        except Exception as e:
-            logger.warning("Failed executing occupation adapter eligibility rules", error=str(e))
+    try:
+        from services.scoring.adapters.registry import detect_occupation_adapter
+        job_obj = job if job is not None else {"title": "", "description": jd_text}
+        title = str(job_obj.get("title") or "") if isinstance(job_obj, dict) else str(getattr(job_obj, "title", "") or "")
+        occ_code = job_obj.get("occupation_code") if isinstance(job_obj, dict) else getattr(job_obj, "occupation_code", None)
+        adapter = detect_occupation_adapter(job_title=title, jd_text=jd_text, occupation_code=occ_code)
+        for rule in adapter.eligibility_rules(job_obj):
+            passed, observed, evidence = rule.evaluate(extracted_data, job_obj)
+            _record_check(checks, reasons, advisories, rule.rule_id, rule.label, passed, rule.severity, observed, evidence, rule.source)
+    except Exception as e:
+        logger.warning("Failed executing occupation adapter eligibility rules", error=str(e))
 
     # Overall status resolution: only hard failures cause 'ineligible', only hard unverified / unparsable cause 'unverified'
     has_hard_failure = any(c["severity"] == "hard" and c["passed"] is False for c in checks)
@@ -1373,7 +1355,7 @@ def _compute_shared_components(
     knockout = eligibility
 
     # Precomputed JD Criticality Index for O(L_jd) weighting (used only when structured lists absent)
-    jd_index = JDCriticalityIndex(jd_text) if (FEATURE_CRITICALITY_WEIGHTING and jd_text) else ""
+    jd_index = JDCriticalityIndex(jd_text) if jd_text else ""
     cand_skills = list(extracted_data.get("skills", []) or extracted_data.get("technical_skills", []) or [])
     if (not cand_skills or len(cand_skills) < 3) and extract_skills_from_sections:
         try:
@@ -1429,7 +1411,7 @@ def _compute_shared_components(
 
     proj_score = 0.0
     proj_breakdown: List[Dict[str, Any]] = []
-    if FEATURE_PROJECTS_SCORING and cand_projects:
+    if cand_projects:
         try:
             from services.scoring.projects_model import compute_projects_score
             proj_score, proj_breakdown = compute_projects_score(
@@ -1446,23 +1428,22 @@ def _compute_shared_components(
     vector_score = 0.0
     attribution_evidence: List[Dict[str, Any]] = []
 
-    if FEATURE_MULTI_VECTOR_EMBEDDING:
-        try:
-            cand_skills_str = ", ".join(extracted_data.get("skills", [])[:20])
-            cand_summary_str = (extracted_data.get("summary") or "")[:400]
-            cand_semantic_text = f"{cand_summary_str} {cand_skills_str}".strip() or (raw_text[:800] if raw_text else "")
-            jd_semantic_text = jd_text[:1200] if jd_text else ""
+    try:
+        cand_skills_str = ", ".join(extracted_data.get("skills", [])[:20])
+        cand_summary_str = (extracted_data.get("summary") or "")[:400]
+        cand_semantic_text = f"{cand_summary_str} {cand_skills_str}".strip() or (raw_text[:800] if raw_text else "")
+        jd_semantic_text = jd_text[:1200] if jd_text else ""
 
-            if cand_semantic_text and jd_semantic_text:
-                vecs = embedding_model.encode([cand_semantic_text, jd_semantic_text])
-                v1, v2 = np.array(vecs[0], dtype=np.float32), np.array(vecs[1], dtype=np.float32)
-                n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
-                if n1 > 0 and n2 > 0:
-                    cos_sim = float(np.dot(v1, v2) / (n1 * n2))
-                    vector_score = round(max(0.0, min(100.0, ((cos_sim - 0.20) / 0.65) * 100.0)), 1)
-        except Exception as e:
-            logger.debug("Fast semantic similarity calculation error", error=str(e))
-            vector_score = 0.0
+        if cand_semantic_text and jd_semantic_text:
+            vecs = embedding_model.encode([cand_semantic_text, jd_semantic_text])
+            v1, v2 = np.array(vecs[0], dtype=np.float32), np.array(vecs[1], dtype=np.float32)
+            n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
+            if n1 > 0 and n2 > 0:
+                cos_sim = float(np.dot(v1, v2) / (n1 * n2))
+                vector_score = round(max(0.0, min(100.0, ((cos_sim - 0.20) / 0.65) * 100.0)), 1)
+    except Exception as e:
+        logger.debug("Fast semantic similarity calculation error", error=str(e))
+        vector_score = 0.0
 
     vector_score = round(max(0.0, min(100.0, float(vector_score or 0.0))), 1)
 
@@ -1538,7 +1519,7 @@ def _apply_profile(
         # Dynamically redistribute Experience weight proportionally
         cand_projects = components.extracted_data.get("projects") or []
         if edu_mode == "ignored":
-            if FEATURE_PROJECTS_SCORING and cand_projects:
+            if cand_projects:
                 skills_w = 0.70
                 proj_w = 0.30
                 exp_w = 0.0
@@ -1547,7 +1528,7 @@ def _apply_profile(
                 skills_w = 1.0
                 exp_w = 0.0
                 edu_w = 0.0
-        elif FEATURE_PROJECTS_SCORING and cand_projects:
+        elif cand_projects:
             w_freed = exp_w
             skills_w = skills_w + (w_freed * profile.fresher_skills_share)
             proj_w = w_freed * profile.fresher_projects_share

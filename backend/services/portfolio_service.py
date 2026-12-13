@@ -703,3 +703,303 @@ async def ai_extract_portfolio_from_resume(raw_text: str, original_parsed: Optio
     except Exception as e:
         logger.warning("Enhancer graph integration fallback", error=str(e))
         return {}
+
+
+_LEGACY_PORTFOLIO_DUMMIES = (
+    "careerpilotai demo",
+    "careershala demo",
+    "careershalaai demo",
+    "sentiment & emotion analysis system",
+    "sentiment and emotion analysis system",
+    "diabetes prediction & clinical risk assessment",
+    "diabetes prediction",
+    "sample project",
+    "dummy project",
+)
+
+
+def _has_corrupt_portfolio_projects(projects: List[Dict[str, Any]]) -> bool:
+    """Detect cached projects with URL titles, link clutter, or oversized badge values."""
+    for p in projects:
+        t = (p.get("title") or "").strip().lower()
+        d = (p.get("description") or "").strip()
+        c = (p.get("category") or "").strip().upper()
+        if (
+            t.startswith("http")
+            or t.startswith("www.")
+            or c in ("GITHUB", "LINK", "LIVE")
+            or "live demo:" in d.lower()
+            or "github:" in d.lower()
+        ):
+            return True
+        for h in p.get("highlights") or []:
+            if isinstance(h, dict) and len(str(h.get("value") or "").strip()) > 15:
+                return True
+    return False
+
+
+def _filter_legacy_dummies(projects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [
+        p
+        for p in projects
+        if not any(dummy in (p.get("title") or "").lower() for dummy in _LEGACY_PORTFOLIO_DUMMIES)
+    ]
+
+
+async def build_or_sync_user_portfolio(
+    user_id: str,
+    sync_from_resume: bool,
+    portfolio_repo: Any,
+) -> Dict[str, Any]:
+    """Fetch existing portfolio or build/sync one from the user's primary parsed resume."""
+    import os
+    from sqlalchemy import select
+    from config.db import get_pg_session_factory
+    from models.tables import User, Resume
+
+    user_doc = None
+    resume_doc = None
+    async with get_pg_session_factory()() as session:
+        u_row = (await session.execute(select(User).where(User.id == str(user_id)))).scalar_one_or_none()
+        if u_row:
+            user_doc = {c.name: getattr(u_row, c.name) for c in User.__table__.columns}
+            user_doc["_id"] = u_row.id
+
+        r_row = (
+            await session.execute(
+                select(Resume)
+                .where(Resume.user_id == str(user_id), Resume.status == "parsed")
+                .order_by(Resume.is_primary.desc(), Resume.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if not r_row:
+            r_row = (
+                await session.execute(
+                    select(Resume)
+                    .where(Resume.user_id == str(user_id))
+                    .order_by(Resume.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        if r_row:
+            resume_doc = {c.name: getattr(r_row, c.name) for c in Resume.__table__.columns}
+            resume_doc["_id"] = r_row.id
+
+    stored_resume_url = ""
+    if user_doc:
+        stored_resume_url = user_doc.get("profile_resume_url") or user_doc.get("resume_url") or ""
+    if not stored_resume_url and resume_doc:
+        stored_resume_url = resume_doc.get("file_url") or ""
+
+    doc = await portfolio_repo.get_by_user_id(str(user_id))
+    existing_projects = doc.get("projects") or [] if doc else []
+    has_corrupt_projects = _has_corrupt_portfolio_projects(existing_projects)
+
+    if doc and not sync_from_resume and not has_corrupt_projects:
+        if stored_resume_url and not doc.get("resume_file_url"):
+            doc["resume_file_url"] = stored_resume_url
+        if user_doc and user_doc.get("profile_picture") and not doc.get("avatar_url"):
+            doc["avatar_url"] = user_doc.get("profile_picture")
+
+        cleaned_projects = _filter_legacy_dummies(existing_projects)
+        doc["projects"] = cleaned_projects
+        if doc.get("skills"):
+            doc["skills"] = sanitize_portfolio_skills(doc["skills"])
+
+        if len(cleaned_projects) >= 1:
+            doc["_id"] = str(doc["_id"])
+            return {"status": "success", "data": doc}
+
+    parsed = resume_doc.get("parsed_data", {}) if resume_doc else {}
+    raw_text = parsed.get("raw_text", "") if isinstance(parsed, dict) else ""
+    if not raw_text and resume_doc:
+        raw_text = resume_doc.get("extracted_text") or resume_doc.get("raw_text") or ""
+
+    if not raw_text and resume_doc and resume_doc.get("storage_path"):
+        sp = resume_doc.get("storage_path")
+        if os.path.exists(sp):
+            try:
+                from utils.pdf_extractor import extract_text_from_pdf_sync
+                with open(sp, "rb") as f:
+                    raw_text = extract_text_from_pdf_sync(f.read())
+            except Exception:
+                pass
+
+    contact_info = parsed.get("contact_info", {}) if isinstance(parsed, dict) else {}
+
+    ai_data: Dict[str, Any] = {}
+    has_parsed_projects = bool(parsed and parsed.get("projects"))
+    if raw_text and (sync_from_resume or not has_parsed_projects):
+        try:
+            ai_data = await ai_extract_portfolio_from_resume(
+                raw_text,
+                original_parsed=parsed if isinstance(parsed, dict) else None,
+            )
+        except Exception as e:
+            logger.warning("AI resume extraction fallback", error=str(e))
+
+    # Skills
+    all_skills: List[str] = []
+    if ai_data.get("skills"):
+        categorized = ai_data["skills"]
+        all_skills = [s for v in categorized.values() for s in (v if isinstance(v, list) else [])]
+    else:
+        if parsed:
+            all_skills = parsed.get("skills", []) or parsed.get("technical_skills", [])
+        elif resume_doc:
+            all_skills = resume_doc.get("skills", [])
+        categorized = categorize_skills(all_skills if isinstance(all_skills, list) else [])
+
+    # Projects
+    if ai_data.get("projects"):
+        projects_list = ai_data["projects"]
+    else:
+        projects_list = []
+        for p in (parsed.get("projects") or [] if isinstance(parsed, dict) else []):
+            p_tech = p.get("technologies") or []
+            projects_list.append({
+                "title": p.get("name") or p.get("title") or "Project",
+                "description": p.get("description") or "",
+                "technologies": p_tech,
+                "live_url": p.get("url") or "",
+                "github_url": p.get("github_url") or "",
+                "notes_url": "",
+                "image_url": "",
+                "category": " · ".join(p_tech[:3]).upper() if p_tech else "PROJECT",
+                "year": "2026",
+                "highlights": [],
+            })
+        if raw_text:
+            for rp in extract_all_projects(raw_text, all_skills if isinstance(all_skills, list) else []):
+                if not any(p["title"].lower() == rp["title"].lower() for p in projects_list):
+                    projects_list.append(rp)
+
+    projects_list = _filter_legacy_dummies(projects_list)
+
+    # Experience
+    if ai_data.get("experience"):
+        experience_list = ai_data["experience"]
+    else:
+        experience_list = []
+        for exp in (parsed.get("work_experience") or [] if isinstance(parsed, dict) else []):
+            experience_list.append({
+                "company": exp.get("company") or "",
+                "role": exp.get("title") or "Software / AI Development",
+                "start_date": exp.get("start_date") or "",
+                "end_date": exp.get("end_date") or "Present",
+                "location": exp.get("location") or "",
+                "description": exp.get("description") or "",
+            })
+        if raw_text:
+            for rexp in extract_all_experience(raw_text):
+                if not any(e["company"].lower() == rexp["company"].lower() for e in experience_list):
+                    experience_list.append(rexp)
+
+    # Education
+    if ai_data.get("education"):
+        education_list = ai_data["education"]
+    else:
+        education_list = []
+        for edu in (parsed.get("education") or [] if isinstance(parsed, dict) else []):
+            education_list.append({
+                "institution": edu.get("institution") or "",
+                "degree": edu.get("degree") or edu.get("field_of_study") or "",
+                "field_of_study": edu.get("field_of_study") or "",
+                "graduation_year": str(edu.get("end_year") or "2026"),
+                "grade": str(edu.get("gpa") or "") if edu.get("gpa") else "",
+            })
+        if raw_text:
+            for redu in extract_all_education(raw_text):
+                if not any(ed["institution"].lower() == redu["institution"].lower() for ed in education_list):
+                    education_list.append(redu)
+
+    candidate_name = (
+        (user_doc.get("full_name") if user_doc else None)
+        or ai_data.get("full_name")
+        or (parsed.get("full_name") if isinstance(parsed, dict) else None)
+        or (user_doc.get("email").split("@")[0].title() if user_doc and user_doc.get("email") else None)
+        or "Developer"
+    )
+    slug = candidate_name.lower().replace(" ", "-").replace(".", "-")
+
+    headline = (user_doc.get("headline") if user_doc else "") or ai_data.get("headline") or ""
+    if not headline:
+        if categorized.get("machine_learning") or categorized.get("data_science"):
+            headline = "Data Science • Machine Learning • AI Engineering"
+        elif categorized.get("backend") and categorized.get("frontend"):
+            headline = "Full-Stack Software & AI Engineer"
+        elif categorized.get("backend"):
+            headline = "Backend & Systems Engineer"
+        else:
+            headline = "Software Engineer • Full Stack & AI"
+
+    resolved_bio = (
+        (user_doc.get("bio") if user_doc else None)
+        or ai_data.get("bio")
+        or (parsed.get("summary") if isinstance(parsed, dict) else None)
+        or ""
+    )
+    resolved_location = (
+        ai_data.get("location")
+        or (user_doc.get("location") if user_doc else None)
+        or contact_info.get("location")
+        or ""
+    )
+
+    github_link = ai_data.get("github_url") or contact_info.get("github") or ""
+    if not github_link and user_doc and user_doc.get("github_username"):
+        gh = user_doc["github_username"]
+        github_link = gh if gh.startswith("http") else f"https://github.com/{gh}"
+
+    linkedin_link = ai_data.get("linkedin_url") or contact_info.get("linkedin") or (user_doc.get("linkedin_url") if user_doc else "") or ""
+    website_link = ai_data.get("website_url") or contact_info.get("portfolio") or (user_doc.get("website") if user_doc else "") or ""
+
+    dyn_typing_roles = [headline] if headline else []
+    if categorized.get("backend") and categorized.get("frontend"):
+        dyn_typing_roles.append("Full-Stack Developer")
+    if categorized.get("machine_learning") or categorized.get("data_science"):
+        dyn_typing_roles.append("AI & Machine Learning Engineer")
+    if not dyn_typing_roles:
+        dyn_typing_roles = ["Software Engineer"]
+
+    dyn_metrics = []
+    if projects_list:
+        dyn_metrics.append({"value": f"{len(projects_list)}+", "label": "Projects Built"})
+    if all_skills:
+        dyn_metrics.append({"value": f"{len(all_skills)}+", "label": "Technical Skills"})
+
+    existing_social = (doc.get("social_links") or {}) if doc else {}
+    auto_data = {
+        "user_id": str(user_id),
+        "username": (doc.get("username") if doc else None) or slug,
+        "full_name": candidate_name,
+        "headline": headline,
+        "bio": resolved_bio,
+        "email": ai_data.get("email") or contact_info.get("email") or (user_doc.get("email") if user_doc else "") or "",
+        "phone": ai_data.get("phone") or contact_info.get("phone") or (user_doc.get("phone") if user_doc else "") or "",
+        "location": resolved_location,
+        "avatar_url": (doc.get("avatar_url") if doc else None) or (user_doc.get("profile_picture") if user_doc else "") or (user_doc.get("avatar_url") if user_doc else "") or "",
+        "resume_file_url": stored_resume_url,
+        "hero_badge": (doc.get("hero_badge") if doc else None) or "✨ Open to Opportunities",
+        "typing_roles": dyn_typing_roles,
+        "hero_metrics": dyn_metrics,
+        "social_links": {
+            "github": github_link or existing_social.get("github", ""),
+            "linkedin": linkedin_link or existing_social.get("linkedin", ""),
+            "twitter": existing_social.get("twitter", ""),
+            "website": website_link or existing_social.get("website", ""),
+            "medium": existing_social.get("medium", ""),
+        },
+        "skills": sanitize_portfolio_skills(categorized),
+        "projects": projects_list,
+        "experience": experience_list,
+        "education": education_list,
+        "theme_id": (doc.get("theme_id") if doc else "") or "glassmorphic_pro",
+        "is_published": bool(doc.get("is_published", False)) if doc else False,
+    }
+
+    if not doc or has_corrupt_projects or sync_from_resume:
+        await portfolio_repo.upsert_profile(str(user_id), auto_data)
+
+    return {"status": "success", "data": auto_data}
