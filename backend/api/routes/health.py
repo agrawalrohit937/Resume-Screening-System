@@ -1,13 +1,15 @@
 """Health Check Routes — Pure PostgreSQL Monitoring"""
 from datetime import datetime, timezone
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from core.config import settings
+from core.rate_limiter import limiter
 
 router = APIRouter()
 
 
 @router.get("/health", tags=["Health"])
-async def health_check():
+@limiter.exempt
+async def health_check(request: Request):
     pg_status = "ok"
     try:
         from config.db import get_pg_engine
@@ -30,7 +32,8 @@ async def health_check():
 
 
 @router.get("/", tags=["Health"])
-async def root():
+@limiter.exempt
+async def root(request: Request):
     return {
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,

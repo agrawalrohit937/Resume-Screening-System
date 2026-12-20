@@ -16,11 +16,10 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi_cache import FastAPICache
-from fastapi_cache.backends.inmemory import InMemoryBackend
+from fastapi_cache.backends.redis import RedisBackend
 from pydantic import ValidationError
-from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
+from slowapi.middleware import SlowAPIMiddleware
 
 # Windows asyncio subprocess fix: ProactorEventLoop required for Playwright subprocesses
 if sys.platform == "win32":
@@ -29,6 +28,8 @@ if sys.platform == "win32":
 from config.db import connect_db, disconnect_db, init_pg_db, close_pg_db
 from core.config import settings
 from core.logging import setup_logging, trace_context
+from core.rate_limiter import limiter, rate_limit_exceeded_handler
+from core.redis import close_redis, connect_redis
 from services.multi_tenancy.tenant_context import TenantAccessDeniedError
 from services.multi_tenancy.tenant_middleware import TenantMiddleware
 
@@ -62,8 +63,6 @@ from api.routes import (
 
 setup_logging()
 logger = structlog.get_logger(__name__)
-
-limiter = Limiter(key_func=get_remote_address, default_limits=["300/minute"])
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -101,8 +100,9 @@ async def lifespan(app: FastAPI):
     logger.info("Starting AI Career Platform (Pure PostgreSQL Engine)", version=settings.APP_VERSION)
     try:
         await connect_db()
-        FastAPICache.init(InMemoryBackend(), prefix="careershaala-cache")
-        logger.info("FastAPICache initialized")
+        redis_client = await connect_redis()
+        FastAPICache.init(RedisBackend(redis_client), prefix="careershaala-cache")
+        logger.info("FastAPICache initialized with RedisBackend")
 
         # Non-blocking model pre-warmup in background
         async def _warmup_engine():
@@ -123,6 +123,11 @@ async def lifespan(app: FastAPI):
         yield
 
     try:
+        await close_redis()
+    except Exception as exc:
+        logger.error("Shutdown error disconnecting Redis", error=str(exc))
+
+    try:
         await disconnect_db()
     except Exception as exc:
         logger.error("Shutdown error disconnecting database", error=str(exc))
@@ -139,10 +144,7 @@ def create_application() -> FastAPI:
         lifespan=lifespan,
     )
     app.state.limiter = limiter
-
-    @app.exception_handler(RateLimitExceeded)
-    async def custom_rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded):
-        return _rate_limit_exceeded_handler(request, exc)
+    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
     @app.exception_handler(ValueError)
     async def value_error_handler(request: Request, exc: ValueError):
@@ -186,6 +188,7 @@ def create_application() -> FastAPI:
     # all preflight OPTIONS requests, valid requests, and error responses (400, 403, 500)
     # properly include Access-Control-Allow-Origin headers.
     app.add_middleware(TenantMiddleware)
+    app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=500)
 
     # Security Headers Middleware
@@ -230,7 +233,8 @@ def create_application() -> FastAPI:
 
     # Favicon Endpoint
     @app.get("/favicon.ico", include_in_schema=False)
-    async def favicon():
+    @limiter.exempt
+    async def favicon(request: Request):
         if FAVICON_PATH.is_file():
             media_type = "image/png" if FAVICON_PATH.suffix == ".png" else "image/x-icon"
             return FileResponse(FAVICON_PATH, media_type=media_type)

@@ -92,13 +92,13 @@ class OTPService:
             raise HTTPException(status_code=429, detail="Too many incorrect attempts. Please request a new code.")
 
         if not verify_otp_hash(otp_input, record.otp_hash):
-            await self.otp_repo.increment_attempts(record.id)
+            await self.otp_repo.increment_attempts(email, purpose)
             remaining = record.max_attempts - (record.attempts + 1)
             if remaining <= 0:
                 raise HTTPException(status_code=429, detail="Too many incorrect attempts. Please request a new code.")
             raise HTTPException(status_code=400, detail=f"Incorrect code. {remaining} attempt(s) left.")
 
-        consumed = await self.otp_repo.mark_consumed(record.id)
+        consumed = await self.otp_repo.mark_consumed(email, purpose)
         if not consumed:
             raise HTTPException(status_code=400, detail="Code already used or invalid. Please request a new one.")
 

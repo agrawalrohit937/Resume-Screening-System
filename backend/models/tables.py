@@ -303,21 +303,6 @@ class CandidateApplication(Base):
     scorecards = relationship("Scorecard", back_populates="application", cascade="all, delete-orphan")
 
 
-# ─── 6. OTP & Security Verification ───────────────────────────────────────────
-class OTP(Base):
-    __tablename__ = "otps"
-
-    id = Column(String(64), primary_key=True, default=gen_uuid_str)
-    email = Column(String(255), nullable=False, index=True)
-    purpose = Column(String(50), nullable=False, index=True)
-    otp_hash = Column(String(255), nullable=False)
-    attempts = Column(Integer, default=0)
-    max_attempts = Column(Integer, default=3)
-    consumed = Column(Boolean, default=False)
-    created_at = Column(DateTime(timezone=True), default=now_utc)
-    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
-
-
 # ─── 7. Organization, Team & Talent ───────────────────────────────────────────
 class TeamInvite(Base):
     __tablename__ = "team_invites"

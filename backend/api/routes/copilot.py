@@ -39,20 +39,7 @@ router = APIRouter()
 _copilot_svc = CopilotService()
 
 
-from slowapi import Limiter
-from slowapi.util import get_remote_address
-
-def get_copilot_rate_key(request: Request) -> str:
-    """Key function: identifies user by ID if authenticated, else auth token or remote IP."""
-    user = getattr(request.state, "user", None)
-    if user and hasattr(user, "id"):
-        return f"copilot_user:{str(user.id)}"
-    auth = request.headers.get("Authorization")
-    if auth:
-        return f"copilot_token:{auth[:32]}"
-    return f"copilot_ip:{get_remote_address(request)}"
-
-limiter = Limiter(key_func=get_copilot_rate_key)
+from core.rate_limiter import limiter
 
 
 # ─── Copilot v2 Typed Streaming Protocol ──────────────────────────────────────

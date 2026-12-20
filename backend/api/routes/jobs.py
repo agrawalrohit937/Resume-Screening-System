@@ -14,8 +14,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse as _JSONResponse
 from pydantic import BaseModel
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +32,7 @@ from api.routes.jobs_recruiter import (  # noqa: F401
 )
 from config.db import get_pg_session_factory
 from core.config import settings
+from core.rate_limiter import limiter
 from models.tables import Company, Job
 from repositories.company_repo import CompanyRepository
 from repositories.job_repo import JobRepository
@@ -46,7 +45,6 @@ from services.scoring_engine import score_resume, score_resume_dual
 from utils.validators import DocumentId
 
 logger = structlog.get_logger(__name__)
-limiter = Limiter(key_func=get_remote_address)
 router = APIRouter()
 
 job_repo = JobRepository()
