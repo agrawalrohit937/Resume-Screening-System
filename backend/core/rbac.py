@@ -30,10 +30,6 @@ class Permission(str, Enum):
     INTERVIEWS_SCHEDULE = "interviews:schedule"
     INTERVIEWS_SUBMIT_SCORECARD = "interviews:submit_scorecard"
 
-    # Requisitions & Approvals
-    REQUISITIONS_CREATE = "requisitions:create"
-    REQUISITIONS_APPROVE = "requisitions:approve"
-
     # Talent CRM & Pools
     TALENT_CRM_ACCESS = "talent_crm:access"
     TALENT_POOLS_SEARCH = "talent_pools:search"
@@ -57,7 +53,6 @@ ROLE_PERMISSIONS_MAP: Dict[str, FrozenSet[str]] = {
         Permission.INTERVIEWS_SCHEDULE.value,
         Permission.TALENT_CRM_ACCESS.value,
         Permission.TALENT_POOLS_SEARCH.value,
-        Permission.REQUISITIONS_CREATE.value,
     }),
     UserRole.INTERVIEWER.value: frozenset({
         Permission.JOBS_READ.value,
