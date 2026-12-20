@@ -1,29 +1,31 @@
-"""
-OTP Repository — Dual Engine (PostgreSQL via SQLAlchemy 2.0 / PostgreSQL Primary)
-"""
+"""Redis-backed OTP repository with automatic TTL expiration."""
 
+import json
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple, Union
-from sqlalchemy import select, update, delete, func
+from typing import Any, Optional
 
-from core.config import settings
-from config.db import get_pg_session_factory
-from models import OTP, gen_uuid_str
+from core.redis import get_redis
+from models import gen_uuid_str
 from schemas.otp_schema import OTPModel, OTPPurpose
-from repositories.base_repo import BaseRepository
 
 
-def _otp_to_pydantic(otp_row: OTP) -> OTPModel:
-    d = {c.name: getattr(otp_row, c.name) for c in OTP.__table__.columns}
-    otp_id = str(d.get("id"))
-    d["id"] = otp_id
-    d["_id"] = otp_id
-    return OTPModel(**d)
+def _key(prefix: str, email: str, purpose: OTPPurpose) -> str:
+    purp = purpose.value if hasattr(purpose, "value") else str(purpose)
+    return f"{prefix}:{purp}:{email.lower().strip()}"
 
 
-class OTPRepository(BaseRepository):
+def _to_model(raw: str) -> OTPModel:
+    data = json.loads(raw)
+    data["created_at"] = datetime.fromisoformat(data["created_at"])
+    data["expires_at"] = datetime.fromisoformat(data["expires_at"])
+    data["_id"] = data["id"]
+    return OTPModel(**data)
+
+
+class OTPRepository:
     def __init__(self, db: Optional[Any] = None, session_factory: Optional[Any] = None):
-        self.session_factory = session_factory or get_pg_session_factory()
+        pass
+
     async def create(
         self,
         email: str,
@@ -32,152 +34,69 @@ class OTPRepository(BaseRepository):
         expire_minutes: int,
         max_attempts: int,
     ) -> OTPModel:
+        r = get_redis()
         now = datetime.now(timezone.utc)
         exp = now + timedelta(minutes=expire_minutes)
-        clean_email = email.lower().strip()
-        purp_str = purpose.value if hasattr(purpose, "value") else str(purpose)
-
+        ttl = max(1, expire_minutes * 60)
         otp_id = gen_uuid_str()
-        otp_inst = OTP(
-            id=otp_id,
-            email=clean_email,
-            purpose=purp_str,
-            otp_hash=otp_hash,
-            attempts=0,
-            max_attempts=max_attempts,
-            consumed=False,
-            created_at=now,
-            expires_at=exp,
-        )
-        async with self.session_factory() as session:
-            session.add(otp_inst)
-            await session.commit()
-            await session.refresh(otp_inst)
-            return _otp_to_pydantic(otp_inst)
 
-    async def invalidate_active(self, email: str, purpose: OTPPurpose) -> None:
-        clean_email = email.lower().strip()
-        purp_str = purpose.value if hasattr(purpose, "value") else str(purpose)
+        payload = {
+            "id": otp_id,
+            "email": email.lower().strip(),
+            "purpose": purpose.value if hasattr(purpose, "value") else str(purpose),
+            "otp_hash": otp_hash,
+            "attempts": 0,
+            "max_attempts": max_attempts,
+            "consumed": False,
+            "created_at": now.isoformat(),
+            "expires_at": exp.isoformat(),
+        }
+        await r.setex(_key("otp", email, purpose), ttl, json.dumps(payload))
 
-        async with self.session_factory() as session:
-            stmt = (
-                update(OTP)
-                .where(
-                    func.lower(OTP.email) == clean_email,
-                    OTP.purpose == purp_str,
-                    OTP.consumed == False,
-                )
-                .values(consumed=True)
-            )
-            await session.execute(stmt)
-            await session.commit()
-        return
+        count_key = _key("otp_count", email, purpose)
+        if await r.incr(count_key) == 1:
+            await r.expire(count_key, 3600)
+
+        payload.update({"_id": otp_id, "created_at": now, "expires_at": exp})
+        return OTPModel(**payload)
 
     async def get_latest_active(self, email: str, purpose: OTPPurpose) -> Optional[OTPModel]:
-        clean_email = email.lower().strip()
-        purp_str = purpose.value if hasattr(purpose, "value") else str(purpose)
-
-        async with self.session_factory() as session:
-            stmt = (
-                select(OTP)
-                .where(
-                    func.lower(OTP.email) == clean_email,
-                    OTP.purpose == purp_str,
-                    OTP.consumed == False,
-                )
-                .order_by(OTP.created_at.desc())
-                .limit(1)
-            )
-            res = await session.execute(stmt)
-            row = res.scalar_one_or_none()
-            if row:
-                return _otp_to_pydantic(row)
-            return None
+        raw = await get_redis().get(_key("otp", email, purpose))
+        return _to_model(raw) if raw else None
 
     async def count_recent(self, email: str, purpose: OTPPurpose, window_minutes: int = 60) -> int:
-        clean_email = email.lower().strip()
-        purp_str = purpose.value if hasattr(purpose, "value") else str(purpose)
-        since = datetime.now(timezone.utc) - timedelta(minutes=window_minutes)
+        val = await get_redis().get(_key("otp_count", email, purpose))
+        return int(val) if val else 0
 
-        async with self.session_factory() as session:
-            stmt = (
-                select(func.count())
-                .select_from(OTP)
-                .where(
-                    func.lower(OTP.email) == clean_email,
-                    OTP.purpose == purp_str,
-                    OTP.created_at >= since,
-                )
-            )
-            res = await session.execute(stmt)
-            return res.scalar() or 0
-
-    async def increment_attempts(self, otp_id: str) -> None:
-        if not otp_id:
+    async def increment_attempts(self, email: str, purpose: OTPPurpose) -> None:
+        r = get_redis()
+        key = _key("otp", email, purpose)
+        raw, ttl = await r.get(key), await r.ttl(key)
+        if not raw or ttl <= 0:
             return
+        data = json.loads(raw)
+        data["attempts"] = data.get("attempts", 0) + 1
+        await r.setex(key, ttl, json.dumps(data))
 
-        async with self.session_factory() as session:
-            stmt = update(OTP).where(OTP.id == str(otp_id)).values(attempts=OTP.attempts + 1)
-            await session.execute(stmt)
-            await session.commit()
-        return
+    async def mark_consumed(self, email: str, purpose: OTPPurpose) -> bool:
+        return (await get_redis().delete(_key("otp", email, purpose))) > 0
 
-    async def mark_consumed(self, otp_id: str) -> bool:
-        if not otp_id:
-            return False
-
-        async with self.session_factory() as session:
-            stmt = (
-                update(OTP)
-                .where(OTP.id == str(otp_id), OTP.consumed == False)
-                .values(consumed=True)
-            )
-            res = await session.execute(stmt)
-            await session.commit()
-            return res.rowcount > 0
+    async def invalidate_active(self, email: str, purpose: OTPPurpose) -> None:
+        await get_redis().delete(_key("otp", email, purpose))
 
     async def delete_all_for(self, email: str, purpose: OTPPurpose) -> None:
-        clean_email = email.lower().strip()
-        purp_str = purpose.value if hasattr(purpose, "value") else str(purpose)
-
-        async with self.session_factory() as session:
-            stmt = delete(OTP).where(
-                func.lower(OTP.email) == clean_email,
-                OTP.purpose == purp_str,
-            )
-            await session.execute(stmt)
-            await session.commit()
-        return
+        await self.invalidate_active(email, purpose)
 
     async def atomic_consume_if_valid(
-        self,
-        email: str,
-        purpose: OTPPurpose,
-        now: datetime,
+        self, email: str, purpose: OTPPurpose, now: datetime
     ) -> Optional[OTPModel]:
-        clean_email = email.lower().strip()
-        purp_str = purpose.value if hasattr(purpose, "value") else str(purpose)
-
-        async with self.session_factory() as session:
-            # Find latest unconsumed and unexpired OTP
-            find_stmt = (
-                select(OTP)
-                .where(
-                    func.lower(OTP.email) == clean_email,
-                    OTP.purpose == purp_str,
-                    OTP.consumed == False,
-                    OTP.expires_at > now,
-                )
-                .order_by(OTP.created_at.desc())
-                .limit(1)
-                .with_for_update()
-            )
-            find_res = await session.execute(find_stmt)
-            row = find_res.scalar_one_or_none()
-            if not row:
-                return None
-
-            pydantic_res = _otp_to_pydantic(row)
-            row.consumed = True
-            await session.commit()
-            return pydantic_res
+        r = get_redis()
+        key = _key("otp", email, purpose)
+        raw = await r.get(key)
+        if not raw:
+            return None
+        model = _to_model(raw)
+        deleted = await r.delete(key)
+        if model.expires_at <= now or deleted == 0:
+            return None
+        return model

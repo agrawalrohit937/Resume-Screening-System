@@ -13,13 +13,12 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, Request, Query, status
 from pydantic import BaseModel
 import structlog
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from api.deps import security, get_current_user, require_plan, get_portfolio_repo, get_user_repo
 from repositories.portfolio_repo import PortfolioRepository
 from repositories.user_repo import UserRepository
 from core.config import settings
+from core.rate_limiter import limiter
 from core.security import decode_token
 from core.llm_client import groq_key_pool
 from schemas.portfolio_schema import (
@@ -41,7 +40,6 @@ from services.cloudinary_service import upload_profile_picture
 from services.document_parser_service import document_parser
 
 logger = structlog.get_logger(__name__)
-limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter(tags=["Portfolio Generator"])
 

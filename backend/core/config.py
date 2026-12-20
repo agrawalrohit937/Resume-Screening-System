@@ -40,8 +40,9 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     FRONTEND_URL: Optional[str] = None
 
-    # ── 2. Database (PostgreSQL Engine) ───────────────────────────────────────
+    # ── 2. Database & Redis ───────────────────────────────────────────────────
     DATABASE_URL: Optional[str] = None
+    REDIS_URL: Optional[str] = None
     POSTGRES_POOL_SIZE: int = 10
     POSTGRES_MAX_OVERFLOW: int = 20
 

@@ -21,7 +21,7 @@ import structlog
 
 from api.deps import get_current_user, get_certificate_repo
 from certificates.email import dispatch_certificate_email
-from certificates.rate_limit import limiter
+from core.rate_limiter import limiter
 from certificates.service import CertificateService
 from certificates.skill_icons import slugify, resolve_skill_icon_path
 from certificates.renderer import render_certificate_pdf
