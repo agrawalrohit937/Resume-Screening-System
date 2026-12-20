@@ -119,7 +119,7 @@ class Settings(BaseSettings):
     OTP_EXPIRE_MINUTES: int = 5
     OTP_MAX_ATTEMPTS: int = 3
     OTP_RESEND_COOLDOWN_SECONDS: int = 60
-    OTP_MAX_PER_HOUR: int = 100
+    OTP_MAX_PER_HOUR: int = 5
 
     TRUSTED_DEVICE_COOKIE_NAME: str = "device_id"
     TRUSTED_DEVICE_EXPIRE_DAYS: int = 30
