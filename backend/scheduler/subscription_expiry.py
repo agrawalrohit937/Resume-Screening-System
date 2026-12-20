@@ -1,6 +1,6 @@
 """
 Subscription Expiry Scheduler Job (Pure PostgreSQL SQLAlchemy 2.0).
-Sweeps active paid subscriptions periodically; downgrades expired users to Free.
+Sweeps active paid subscriptions in `subscriptions` table and downgrades expired ones to Free.
 """
 
 from datetime import datetime, timezone, timedelta
@@ -9,58 +9,53 @@ import structlog
 from sqlalchemy import select, update, and_, or_
 
 from config.db import get_pg_session_factory
-from models.tables import User
+from models.tables import Subscription, User
 
 logger = structlog.get_logger(__name__)
 
 
 async def expire_stale_subscriptions(db: Any = None) -> Dict[str, Any]:
-    """
-    Sweeps active paid subscriptions and downgrades users whose
-    subscription has passed its end date to Free.
-    """
+    """Sweeps active paid subscriptions and downgrades expired users to Free."""
     now = datetime.now(timezone.utc)
     legacy_cutoff = now - timedelta(days=30)
-
-
 
     try:
         session_factory = get_pg_session_factory()
         async with session_factory() as session:
             stmt = (
-                select(User)
+                select(Subscription, User.email)
+                .join(User, User.id == Subscription.user_id)
                 .where(
                     and_(
-                        User.subscription_active == True,
-                        User.plan != "free",
+                        Subscription.is_active == True,
+                        Subscription.plan != "free",
                         or_(
-                            User.subscription_end_date <= now,
-                            and_(User.subscription_end_date.is_(None), User.plan_updated_at <= legacy_cutoff)
-                        )
+                            Subscription.end_date <= now,
+                            and_(Subscription.end_date.is_(None), Subscription.updated_at <= legacy_cutoff),
+                        ),
                     )
                 )
             )
-            expired_users = (await session.execute(stmt)).scalars().all()
+            rows = (await session.execute(stmt)).all()
 
-            if not expired_users:
+            if not rows:
                 logger.info("subscription_expiry_sweep: no expired subscriptions found")
                 return {"expired_count": 0}
 
-            expired_ids = [u.id for u in expired_users]
-            emails = [u.email for u in expired_users]
+            expired_ids = [sub.user_id for sub, _ in rows]
+            emails = [email for _, email in rows]
 
-            up_stmt = (
-                update(User)
-                .where(User.id.in_(expired_ids))
+            await session.execute(
+                update(Subscription)
+                .where(Subscription.user_id.in_(expired_ids))
                 .values(
                     plan="free",
-                    subscription_active=False,
-                    subscription_status="expired",
-                    subscription_end_date=None,
-                    plan_updated_at=now,
+                    is_active=False,
+                    status="expired",
+                    end_date=None,
+                    updated_at=now,
                 )
             )
-            res = await session.execute(up_stmt)
             await session.commit()
 
             logger.info(
@@ -73,5 +68,6 @@ async def expire_stale_subscriptions(db: Any = None) -> Dict[str, Any]:
     except Exception as exc:
         logger.exception("subscription_expiry_sweep failed", error=str(exc))
         return {"error": str(exc), "expired_count": 0}
+
 
 expire_overdue_subscriptions = expire_stale_subscriptions

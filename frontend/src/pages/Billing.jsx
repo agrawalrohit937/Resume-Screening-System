@@ -22,7 +22,7 @@ import {
 import { useAuth } from '../context/AuthContext'
 import SupportButton from '../components/support/SupportButton'
 import { getMyRecoveryBanner } from '../services/revenueRecoveryApi'
-import { cancelSubscription } from '../services/api'
+import { cancelSubscription, getPaymentHistory } from '../services/api'
 import CustomDropdown from '../components/common/CustomDropdown'
 import { formatDate } from '../utils/formatters'
 
@@ -371,11 +371,21 @@ export default function Billing() {
   const resumeUploads = user?.total_resumes ?? 0
   const aiUsage = user?.ai_minutes_used ?? 0 
   const interviewSessions = user?.total_interviews ?? 0 
+  const [paymentRows, setPaymentRows] = useState([])
+  useEffect(() => {
+    let active = true
+    getPaymentHistory()
+      .then((res) => {
+        if (active && Array.isArray(res?.data?.payments)) {
+          setPaymentRows(res.data.payments)
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [user?.id, user?.plan, user?.subscription_status])
+
   const paymentHistory = useMemo(() => {
-    const list = Array.isArray(user?.payment_history) ? user.payment_history : []
-    if (list.length > 0) {
-      return [...list].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
-    }
+    if (paymentRows.length > 0) return paymentRows
     if (user?.subscription_active && !isFree) {
       return [{
         order_id: `ord_${user?.id ? String(user.id).slice(0, 8) : 'cs'}`,
@@ -388,7 +398,7 @@ export default function Billing() {
       }]
     }
     return []
-  }, [user?.payment_history, user?.subscription_active, isFree, currentConfig, currentCharges, startedOn, user?.id]) 
+  }, [paymentRows, user?.subscription_active, isFree, currentConfig, currentCharges, startedOn, user?.id]) 
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12 font-sans">

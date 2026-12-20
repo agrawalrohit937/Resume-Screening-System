@@ -45,15 +45,6 @@ class User(Base):
     invited_by = Column(String(64), nullable=True)
     company_name = Column(String(255), nullable=True)
 
-    # Subscription / Premium
-    plan = Column(String(50), default="free")
-    subscription_active = Column(Boolean, default=False)
-    subscription_status = Column(String(50), default="expired")
-    subscription_start_date = Column(DateTime(timezone=True), nullable=True)
-    subscription_end_date = Column(DateTime(timezone=True), nullable=True)
-    plan_updated_at = Column(DateTime(timezone=True), default=now_utc)
-    payment_history = Column(JSONB, default=list)
-
     # Profile & Media
     profile_picture = Column(Text, nullable=True)
     profile_picture_public_id = Column(String(255), nullable=True)
@@ -110,6 +101,7 @@ class User(Base):
     certificates = relationship("Certificate", back_populates="user", cascade="all, delete-orphan")
     profile = relationship("UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
     gamification = relationship("UserGamification", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    subscription = relationship("Subscription", back_populates="user", uselist=False, cascade="all, delete-orphan", lazy="selectin")
 
 
 # ─── 2. Job Entity ─────────────────────────────────────────────────────────────
@@ -676,4 +668,39 @@ class UserNotificationState(Base):
     updated_at = Column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
     user = relationship("User")
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+
+    id = Column(String(64), primary_key=True, default=gen_uuid_str)
+    user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    order_id = Column(String(128), nullable=False, index=True)
+    payment_id = Column(String(128), unique=True, nullable=True, index=True)
+    plan = Column(String(100), nullable=False)
+    amount = Column(Float, nullable=False, default=0)
+    currency = Column(String(10), nullable=False, default="INR")
+    duration = Column(String(64), nullable=True)
+    status = Column(String(50), nullable=False, default="paid")
+    source = Column(String(50), nullable=True)
+    reason = Column(Text, nullable=True)
+    feedback = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=now_utc, index=True)
+
+    user = relationship("User")
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+
+    id = Column(String(64), primary_key=True, default=gen_uuid_str)
+    user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True, nullable=False)
+    plan = Column(String(50), nullable=False, default="free", index=True)
+    is_active = Column(Boolean, nullable=False, default=False, index=True)
+    status = Column(String(50), nullable=False, default="expired")
+    start_date = Column(DateTime(timezone=True), nullable=True)
+    end_date = Column(DateTime(timezone=True), nullable=True, index=True)
+    updated_at = Column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+    user = relationship("User", back_populates="subscription")
 

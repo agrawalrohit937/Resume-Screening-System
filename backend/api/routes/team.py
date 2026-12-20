@@ -285,13 +285,19 @@ async def accept_team_invite(
         try:
             from config.db import get_pg_session_factory
             from sqlalchemy import select
-            from models.tables import User as UserModelTable
+            from models.tables import Subscription, User as UserModelTable
             async with get_pg_session_factory()() as session:
-                sponsor_stmt = select(UserModelTable).where(
-                    UserModelTable.tenant_id == tenant_id,
-                    UserModelTable.subscription_active == True,
-                    UserModelTable.subscription_end_date > datetime.now(timezone.utc),
-                ).order_by(UserModelTable.subscription_end_date.desc()).limit(1)
+                sponsor_stmt = (
+                    select(Subscription)
+                    .join(UserModelTable, UserModelTable.id == Subscription.user_id)
+                    .where(
+                        UserModelTable.tenant_id == tenant_id,
+                        Subscription.is_active == True,
+                        Subscription.end_date > datetime.now(timezone.utc),
+                    )
+                    .order_by(Subscription.end_date.desc())
+                    .limit(1)
+                )
                 active_sponsor = (await session.execute(sponsor_stmt)).scalar_one_or_none()
         except Exception:
             pass

@@ -4,6 +4,7 @@ Pydantic v2 Schemas — User Auth & Profile
 
 from datetime import datetime, timezone
 from enum import Enum
+import re
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator, model_validator
@@ -141,7 +142,6 @@ class UserModel(BaseModel):
     subscription_start_date: Optional[datetime] = None
     subscription_end_date: Optional[datetime] = None
     plan_updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    payment_history: List[Dict[str, Any]] = Field(default_factory=list)
 
     profile_picture: Optional[str] = None
     profile_picture_public_id: Optional[str] = None
@@ -374,6 +374,26 @@ class UpdateProfileRequest(BaseModel):
             return trimmed if trimmed else None
         return v
 
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, v):
+        if v is None:
+            return None
+        digits = re.sub(r"[\s\-\(\)\+]", "", v)
+        if not digits.isdigit() or not (7 <= len(digits) <= 15):
+            raise ValueError("Please enter a valid phone number (7–15 digits).")
+        return v
+
+    @field_validator("linkedin_url", "github_url", "portfolio_url")
+    @classmethod
+    def validate_profile_urls(cls, v):
+        if v is None:
+            return None
+        url = v if v.startswith(("http://", "https://")) else f"https://{v}"
+        if not re.match(r"^https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(/.*)?$", url):
+            raise ValueError("Please enter a valid URL.")
+        return url
+
 
 # ─── Response Schemas ─────────────────────────────────────────────────────────
 class UserPublicResponse(BaseModel):
@@ -471,7 +491,6 @@ class UserPublicResponse(BaseModel):
     subscription_start_date: Optional[datetime] = None
     subscription_end_date: Optional[datetime] = None
     plan_updated_at: Optional[datetime] = None
-    payment_history: List[Dict[str, Any]] = Field(default_factory=list)
 
     # ── NEW multi-provider auth fields ─────────────────────────────────────
     auth_methods: List[str] = Field(default_factory=list)

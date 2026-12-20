@@ -283,10 +283,12 @@ export const setPrimaryResume = (payload) =>
 
 
 // Payment APIs
-export const createCheckout = (plan) => api.post('/payment/checkout', { plan })
+export const createCheckout = (plan, idempotencyKey = crypto.randomUUID()) =>
+  api.post('/payment/checkout', { plan }, { headers: { 'Idempotency-Key': idempotencyKey } })
 export const verifyPayment = (payload) => api.post('/payment/verify', payload)
 export const cancelSubscription = (payload) => api.post('/payment/cancel', payload || {})
 export const reportPaymentFailure = (payload) => api.post('/payment/report-failure', payload)
+export const getPaymentHistory = () => api.get('/payment/history')
 
 // Auth Security APIs
 export const changePassword = (current_password, new_password) =>
