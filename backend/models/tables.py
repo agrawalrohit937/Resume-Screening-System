@@ -598,16 +598,6 @@ class RefreshToken(Base):
     user = relationship("User")
 
 
-class RevokedToken(Base):
-    __tablename__ = "revoked_tokens"
-
-    id = Column(String(64), primary_key=True, default=gen_uuid_str)
-    jti = Column(String(255), nullable=False, unique=True, index=True)
-    revoked_at = Column(DateTime(timezone=True), default=now_utc, index=True)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-    reason = Column(String(100), default="logout")
-
-
 # ─── 21. Live Interview Sessions ──────────────────────────────────────────────
 class InterviewSessionModel(Base):
     __tablename__ = "interview_sessions"

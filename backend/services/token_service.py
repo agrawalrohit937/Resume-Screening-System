@@ -13,10 +13,10 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, Optional, Tuple
 import structlog
 from sqlalchemy import select, update
-from sqlalchemy.dialects.postgresql import insert
 
 from config.db import get_pg_session_factory
 from core.config import settings
+from core.redis import get_redis
 from core.security import (
     create_access_token,
     create_refresh_token,
@@ -24,12 +24,9 @@ from core.security import (
     hash_token,
     verify_token_type,
 )
-from models import RefreshToken, RevokedToken, User, gen_uuid_str
+from models import RefreshToken, User, gen_uuid_str
 
 logger = structlog.get_logger(__name__)
-
-# In-memory fast cache for revoked JTIs
-_REVOKED_JTI_CACHE: set[str] = set()
 
 
 class TokenService:
@@ -39,65 +36,28 @@ class TokenService:
 
     @staticmethod
     async def is_jti_revoked(jti: Optional[str]) -> bool:
-        """
-        Checks if a JTI has been added to the revocation denylist.
-        Time Complexity: O(1) in-memory check, falling back to indexed database read.
-        """
+        """Check if a JWT `jti` is revoked in Redis (auto-expires with token TTL)."""
         if not jti:
             return False
-
-        if jti in _REVOKED_JTI_CACHE:
-            return True
-
         try:
-            session_factory = get_pg_session_factory()
-            async with session_factory() as session:
-                stmt = select(RevokedToken).where(RevokedToken.jti == str(jti))
-                res = await session.execute(stmt)
-                if res.scalar_one_or_none() is not None:
-                    _REVOKED_JTI_CACHE.add(jti)
-                    return True
+            return bool(await get_redis().exists(f"revoked_jti:{jti}"))
         except Exception as e:
             logger.error("Failed to check JTI revocation status", jti=jti, error=str(e))
-
-        return False
+            return False
 
     @staticmethod
     async def revoke_jti(jti: str, expires_at: Optional[datetime] = None, reason: str = "logout") -> None:
-        """
-        Revokes a single JTI until its natural expiration.
-        """
+        """Revoke a JWT `jti` in Redis until its natural expiration."""
         if not jti:
             return
-
-        _REVOKED_JTI_CACHE.add(jti)
         try:
-            session_factory = get_pg_session_factory()
             now = datetime.now(timezone.utc)
             exp = expires_at or (now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
-
-            async with session_factory() as session:
-                async with session.begin():
-                    stmt = (
-                        insert(RevokedToken)
-                        .values(
-                            id=gen_uuid_str(),
-                            jti=str(jti),
-                            expires_at=exp,
-                            revoked_at=now,
-                            reason=reason,
-                        )
-                        .on_conflict_do_update(
-                            index_elements=[RevokedToken.jti],
-                            set_={
-                                "expires_at": exp,
-                                "revoked_at": now,
-                                "reason": reason,
-                            },
-                        )
-                    )
-                    await session.execute(stmt)
-            logger.info("JTI revoked successfully", jti=jti, reason=reason)
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            ttl = max(1, int((exp - now).total_seconds()))
+            await get_redis().setex(f"revoked_jti:{jti}", ttl, reason)
+            logger.info("JTI revoked in Redis", jti=jti, ttl=ttl, reason=reason)
         except Exception as e:
             logger.error("Failed to persist JTI revocation", jti=jti, error=str(e))
 
