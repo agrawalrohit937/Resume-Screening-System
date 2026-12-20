@@ -31,6 +31,8 @@ from models.tables import (
     RevokedToken,
     InterviewSessionModel,
     UserNotificationState,
+    Payment,
+    Subscription,
     gen_uuid_str,
     now_utc,
 )
@@ -63,6 +65,8 @@ __all__ = [
     "RevokedToken",
     "InterviewSessionModel",
     "UserNotificationState",
+    "Payment",
+    "Subscription",
     "gen_uuid_str",
     "now_utc",
 ]

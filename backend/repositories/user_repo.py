@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload, joinedload
 
 from core.config import settings
 from config.db import get_pg_session_factory
-from models import User, gen_uuid_str
+from models import Subscription, User, gen_uuid_str
 from schemas.user_schema import UserModel, UserRole, UserStatus
 from repositories.base_repo import BaseRepository
 
@@ -25,6 +25,20 @@ def _user_to_pydantic(user_row: User) -> UserModel:
     user_id = str(getattr(user_row, "id", None) or d.get("id"))
     d["id"] = user_id
     d["_id"] = user_id
+
+    # Map normalized `subscriptions` relationship back onto response fields
+    sub = getattr(user_row, "subscription", None)
+    if sub is not None:
+        d["plan"] = sub.plan or "free"
+        d["subscription_active"] = bool(sub.is_active)
+        d["subscription_status"] = sub.status or "expired"
+        d["subscription_start_date"] = sub.start_date
+        d["subscription_end_date"] = sub.end_date
+        d["plan_updated_at"] = sub.updated_at
+    else:
+        d.setdefault("plan", "free")
+        d.setdefault("subscription_active", False)
+        d.setdefault("subscription_status", "expired")
     
     # Normalize enum string values
     if "status" in d and d["status"]:
@@ -86,13 +100,6 @@ class UserRepository(BaseRepository):
             "is_invited_staff": bool(data.get("is_invited_staff", False)),
             "invited_by": data.get("invited_by"),
             "company_name": data.get("company_name"),
-            "plan": data.get("plan", "free"),
-            "subscription_active": bool(data.get("subscription_active", False)),
-            "subscription_status": data.get("subscription_status", "expired"),
-            "subscription_start_date": data.get("subscription_start_date"),
-            "subscription_end_date": data.get("subscription_end_date"),
-            "plan_updated_at": data.get("plan_updated_at") or now,
-            "payment_history": data.get("payment_history") or [],
             "profile_picture": data.get("profile_picture"),
             "profile_picture_public_id": data.get("profile_picture_public_id"),
             "phone": data.get("phone"),
@@ -131,8 +138,20 @@ class UserRepository(BaseRepository):
         async with self.session_factory() as session:
             user_instance = User(**user_vals)
             session.add(user_instance)
+            sub_instance = Subscription(
+                id=gen_uuid_str(),
+                user_id=u_id,
+                plan=data.get("plan", "free"),
+                is_active=bool(data.get("subscription_active", False)),
+                status=data.get("subscription_status", "expired"),
+                start_date=data.get("subscription_start_date"),
+                end_date=data.get("subscription_end_date"),
+                updated_at=data.get("plan_updated_at") or now,
+            )
+            session.add(sub_instance)
             await session.commit()
             await session.refresh(user_instance)
+            user_instance.subscription = sub_instance
             return _user_to_pydantic(user_instance)
 
     async def get_by_id(
@@ -181,11 +200,31 @@ class UserRepository(BaseRepository):
         clean_update = dict(update_data)
         clean_update["updated_at"] = now
 
-        # Filter only valid table columns
+        # Split subscription fields so they upsert into the normalized `subscriptions` table
+        sub_map = {
+            "plan": "plan",
+            "subscription_active": "is_active",
+            "subscription_status": "status",
+            "subscription_start_date": "start_date",
+            "subscription_end_date": "end_date",
+            "plan_updated_at": "updated_at",
+        }
+        sub_update = {sub_map[k]: clean_update[k] for k in sub_map if k in clean_update}
+
+        # Filter only valid User table columns
         valid_cols = {c.name for c in User.__table__.columns}
         filtered_update = {k: v for k, v in clean_update.items() if k in valid_cols}
 
         async with self.session_factory() as session:
+            if sub_update:
+                sub_update.setdefault("updated_at", now)
+                sub_stmt = (
+                    pg_insert(Subscription)
+                    .values(id=gen_uuid_str(), user_id=str(user_id), **sub_update)
+                    .on_conflict_do_update(index_elements=["user_id"], set_=sub_update)
+                )
+                await session.execute(sub_stmt)
+
             stmt = (
                 update(User)
                 .where(User.id == str(user_id))
@@ -220,20 +259,6 @@ class UserRepository(BaseRepository):
                 stmt = update(User).where(User.id == str(user_id)).values({field: col + amount})
                 await session.execute(stmt)
                 await session.commit()
-        return
-
-    async def add_payment_history(self, user_id: str, payment_entry: dict) -> None:
-        if not user_id:
-            return
-
-        async with self.session_factory() as session:
-            stmt = select(User.payment_history).where(User.id == str(user_id))
-            res = await session.execute(stmt)
-            history = list(res.scalar_one_or_none() or [])
-            history.append(payment_entry)
-            upd_stmt = update(User).where(User.id == str(user_id)).values(payment_history=history)
-            await session.execute(upd_stmt)
-            await session.commit()
         return
 
     async def delete(self, user_id: str) -> bool:
