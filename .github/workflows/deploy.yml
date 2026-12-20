@@ -24,7 +24,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          pip install --no-cache-dir alembic sqlalchemy asyncpg pydantic-settings python-dotenv structlog
+          pip install --no-cache-dir alembic "sqlalchemy[asyncio]" asyncpg pydantic-settings python-dotenv structlog
           alembic upgrade head
 
       - name: Log in to Docker Hub
