@@ -416,6 +416,9 @@ export function useAdvancedDetection({
         fm.onResults((res) => {
           handleFaceMeshResultsRef.current?.(res)
         })
+        if (typeof fm.initialize === 'function') {
+          await fm.initialize()
+        }
         faceMeshRef.current = fm
 
         if (!isCancelled && mountedRef.current) {

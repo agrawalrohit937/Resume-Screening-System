@@ -1,14 +1,13 @@
 """
-AI Interview Routes — AI question generation, answer evaluation, WebSocket, cheating, gamification
+AI Interview Routes — AI question generation, answer evaluation, cheating, gamification
 Extends existing /interview routes WITHOUT breaking them
 """
-import json
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Any
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -272,94 +271,6 @@ async def get_badge_catalog(current_user: UserModel = Depends(get_current_user))
     """List all available badges with requirements."""
     from services.gamification_service import BADGES
     return {"badges": [{"id": k, **v} for k, v in BADGES.items()]}
-
-
-class ConnectionManager:
-    def __init__(self):
-        self.active: dict[str, WebSocket] = {}
-
-    async def connect(self, session_id: str, ws: WebSocket):
-        await ws.accept()
-        self.active[session_id] = ws
-        logger.info("WS connected", session_id=session_id)
-
-    def disconnect(self, session_id: str):
-        self.active.pop(session_id, None)
-        logger.info("WS disconnected", session_id=session_id)
-
-    async def send(self, session_id: str, data: dict):
-        ws = self.active.get(session_id)
-        if ws:
-            try:
-                await ws.send_json(data)
-            except Exception as e:
-                logger.warning("WS send failed", session_id=session_id, error=str(e))
-
-
-manager = ConnectionManager()
-
-
-@ai_router.websocket("/ws/{session_id}")
-async def interview_websocket(session_id: str, ws: WebSocket):
-    """
-    WebSocket for real-time interview session:
-    - Client sends: { type: "answer", question_id, answer, time_taken }
-    - Server sends: { type: "feedback", score, ... } | { type: "next_question", question } | { type: "session_end", summary }
-    """
-    await manager.connect(session_id, ws)
-    try:
-        while True:
-            raw = await ws.receive_text()
-            try:
-                msg = json.loads(raw)
-            except json.JSONDecodeError:
-                await ws.send_json({"type": "error", "message": "Invalid JSON"})
-                continue
-
-            msg_type = msg.get("type")
-
-            if msg_type == "ping":
-                await ws.send_json({"type": "pong", "session_id": session_id, "ts": datetime.now(timezone.utc).isoformat()})
-
-            elif msg_type == "answer":
-                # Evaluate answer in real-time
-                feedback = await _ai_interview_svc.evaluate_answer(
-                    question=msg.get("question", ""),
-                    user_answer=msg.get("answer", ""),
-                    ideal_answer=msg.get("ideal_answer", ""),
-                    question_type=msg.get("question_type", "technical"),
-                    difficulty=msg.get("difficulty", "medium"),
-                )
-                await ws.send_json({
-                    "type": "feedback",
-                    "question_id": msg.get("question_id"),
-                    "feedback": feedback,
-                    "ts": datetime.now(timezone.utc).isoformat(),
-                })
-
-            elif msg_type == "cheating_event":
-                # Log cheating event in real-time
-                await ws.send_json({
-                    "type": "cheating_acknowledged",
-                    "event_type": msg.get("event_type"),
-                    "severity": msg.get("severity", "medium"),
-                    "ts": datetime.now(timezone.utc).isoformat(),
-                })
-
-            elif msg_type == "session_end":
-                events = msg.get("cheating_events", [])
-                report = _cheating_svc.analyze_session(session_id, events)
-                await ws.send_json({
-                    "type": "session_complete",
-                    "cheating_report": report.model_dump(),
-                    "ts": datetime.now(timezone.utc).isoformat(),
-                })
-
-    except WebSocketDisconnect:
-        manager.disconnect(session_id)
-    except Exception as e:
-        logger.error("WebSocket error", session_id=session_id, error=str(e))
-        manager.disconnect(session_id)
 
 
 # Mount AI sub-router under main interview router
