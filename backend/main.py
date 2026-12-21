@@ -18,8 +18,6 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.redis import RedisBackend
 from pydantic import ValidationError
-from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
 
 # Windows asyncio subprocess fix: ProactorEventLoop required for Playwright subprocesses
 if sys.platform == "win32":
@@ -28,7 +26,7 @@ if sys.platform == "win32":
 from config.db import connect_db, disconnect_db, init_pg_db, close_pg_db
 from core.config import settings
 from core.logging import setup_logging, trace_context
-from core.rate_limiter import limiter, rate_limit_exceeded_handler
+from core.rate_limiter import global_rate_limit_middleware
 from core.redis import close_redis, connect_redis
 from services.multi_tenancy.tenant_context import TenantAccessDeniedError
 from services.multi_tenancy.tenant_middleware import TenantMiddleware
@@ -143,8 +141,6 @@ def create_application() -> FastAPI:
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
-    app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
     @app.exception_handler(ValueError)
     async def value_error_handler(request: Request, exc: ValueError):
@@ -188,8 +184,10 @@ def create_application() -> FastAPI:
     # all preflight OPTIONS requests, valid requests, and error responses (400, 403, 500)
     # properly include Access-Control-Allow-Origin headers.
     app.add_middleware(TenantMiddleware)
-    app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=500)
+
+    # Global Token Bucket Rate Limit Middleware
+    app.middleware("http")(global_rate_limit_middleware)
 
     # Security Headers Middleware
     @app.middleware("http")
@@ -233,7 +231,6 @@ def create_application() -> FastAPI:
 
     # Favicon Endpoint
     @app.get("/favicon.ico", include_in_schema=False)
-    @limiter.exempt
     async def favicon(request: Request):
         if FAVICON_PATH.is_file():
             media_type = "image/png" if FAVICON_PATH.suffix == ".png" else "image/x-icon"

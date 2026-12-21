@@ -13,7 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from typing import Any, Optional
 from api.deps import get_user_repo, get_otp_service, get_otp_repo
 from core.config import settings
-from core.rate_limiter import limiter
+from core.rate_limiter import rate_limit
 from core.security import (
     decode_token,
     verify_password_async,
@@ -43,8 +43,12 @@ router = APIRouter()
 
 
 # ─── POST /auth/signup ────────────────────────────────────────────────────────
-@router.post("/signup", status_code=status.HTTP_201_CREATED, response_model=OtpMessageResponse)
-@limiter.limit("5/minute")
+@router.post(
+    "/signup",
+    status_code=status.HTTP_201_CREATED,
+    response_model=OtpMessageResponse,
+    dependencies=[Depends(rate_limit(5, 60))],
+)
 async def signup(
     request: Request,
     payload: SignupRequest,
@@ -197,7 +201,7 @@ async def signup(
 
 
 # ─── POST /auth/verify-email ──────────────────────────────────────────────────
-@router.post("/verify-email")
+@router.post("/verify-email", dependencies=[Depends(rate_limit(10, 60))])
 async def verify_email(
     payload: VerifyEmailRequest,
     user_repo: UserRepository = Depends(get_user_repo),
@@ -221,8 +225,7 @@ async def verify_email(
 
 
 # ─── POST /auth/resend-otp ─────────────────────────────────────────────────────
-@router.post("/resend-otp", response_model=OtpMessageResponse)
-@limiter.limit("5/minute")
+@router.post("/resend-otp", response_model=OtpMessageResponse, dependencies=[Depends(rate_limit(5, 60))])
 async def resend_otp(
     request: Request,
     payload: ResendOtpRequest,
@@ -246,8 +249,7 @@ async def resend_otp(
 
 
 # ─── POST /auth/login ─────────────────────────────────────────────────────────
-@router.post("/login")
-@limiter.limit("10/minute")
+@router.post("/login", dependencies=[Depends(rate_limit(10, 60))])
 async def login(
     request: Request,
     payload: LoginRequest,
@@ -318,7 +320,7 @@ async def login(
 
 
 # ─── POST /auth/verify-login-otp ──────────────────────────────────────────────
-@router.post("/verify-login-otp")
+@router.post("/verify-login-otp", dependencies=[Depends(rate_limit(10, 60))])
 async def verify_login_otp(
     request: Request,
     payload: VerifyLoginOtpRequest,
@@ -356,8 +358,7 @@ async def verify_login_otp(
 
 
 # ─── POST /auth/forgot-password ───────────────────────────────────────────────
-@router.post("/forgot-password", response_model=OtpMessageResponse)
-@limiter.limit("5/minute")
+@router.post("/forgot-password", response_model=OtpMessageResponse, dependencies=[Depends(rate_limit(5, 60))])
 async def forgot_password(
     request: Request,
     payload: ForgotPasswordRequest,
@@ -373,7 +374,7 @@ async def forgot_password(
 
 
 # ─── POST /auth/verify-reset-otp ──────────────────────────────────────────────
-@router.post("/verify-reset-otp")
+@router.post("/verify-reset-otp", dependencies=[Depends(rate_limit(10, 60))])
 async def verify_reset_otp(
     payload: VerifyResetOtpRequest,
     user_repo: UserRepository = Depends(get_user_repo),
@@ -395,7 +396,7 @@ async def verify_reset_otp(
 
 
 # ─── POST /auth/reset-password ────────────────────────────────────────────────
-@router.post("/reset-password", response_model=MessageResponse)
+@router.post("/reset-password", response_model=MessageResponse, dependencies=[Depends(rate_limit(10, 60))])
 async def reset_password(
     payload: ResetPasswordRequest,
     user_repo: UserRepository = Depends(get_user_repo),

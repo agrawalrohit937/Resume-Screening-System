@@ -2,13 +2,11 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Request
 from core.config import settings
-from core.rate_limiter import limiter
 
 router = APIRouter()
 
 
 @router.get("/health", tags=["Health"])
-@limiter.exempt
 async def health_check(request: Request):
     pg_status = "ok"
     try:
@@ -32,7 +30,6 @@ async def health_check(request: Request):
 
 
 @router.get("/", tags=["Health"])
-@limiter.exempt
 async def root(request: Request):
     return {
         "name": settings.APP_NAME,

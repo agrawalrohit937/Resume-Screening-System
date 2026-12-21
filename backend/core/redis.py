@@ -1,4 +1,4 @@
-"""Shared async Redis client for OTPs, FastAPICache, and SlowAPI."""
+"""Shared async Redis client for OTPs, FastAPICache, and Token Bucket rate limiting."""
 from __future__ import annotations
 
 from typing import Optional

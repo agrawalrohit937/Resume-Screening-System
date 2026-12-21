@@ -11,6 +11,7 @@ from fastapi import HTTPException, status
 import structlog
 
 from core.config import settings
+from core.rate_limiter import check_token_bucket
 from core.security import generate_otp, hash_otp, verify_otp_hash
 from schemas.otp_schema import OTPModel, OTPPurpose
 from repositories.otp_repo import OTPRepository
@@ -40,15 +41,17 @@ class OTPService:
                         detail=f"Please wait {wait}s before requesting another code.",
                     )
 
-        recent_count = await self.otp_repo.count_recent(email, purpose, window_minutes=60)
-        if recent_count >= settings.OTP_MAX_PER_HOUR:
+        allowed, _, retry_after = await check_token_bucket(
+            key=f"otp_issue:{purpose.value}:{email}",
+            capacity=settings.OTP_MAX_PER_HOUR,
+            window_seconds=3600,
+        )
+        if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many codes requested. Please try again later.",
+                headers={"Retry-After": str(retry_after)},
             )
-
-        # Invalidate any previous unconsumed OTP for this email+purpose
-        await self.otp_repo.invalidate_active(email, purpose)
 
         otp_plain = generate_otp(settings.OTP_LENGTH)
         await self.otp_repo.create(
