@@ -18,7 +18,7 @@ from api.deps import security, get_current_user, require_plan, get_portfolio_rep
 from repositories.portfolio_repo import PortfolioRepository
 from repositories.user_repo import UserRepository
 from core.config import settings
-from core.rate_limiter import limiter
+from core.rate_limiter import rate_limit
 from core.security import decode_token
 from core.llm_client import groq_key_pool
 from schemas.portfolio_schema import (
@@ -467,8 +467,11 @@ async def get_public_portfolio(username: str, portfolio_repo: PortfolioRepositor
 
 
 # ─── 6. Analytics Event Tracker ───────────────────────────────────────────────
-@router.post("/analytics/track/{username}/{event_type}", summary="Track page views and clicks")
-@limiter.limit("60/minute")
+@router.post(
+    "/analytics/track/{username}/{event_type}",
+    summary="Track page views and clicks",
+    dependencies=[Depends(rate_limit(60, 60))],
+)
 async def track_portfolio_event(
     request: Request,
     username: str,

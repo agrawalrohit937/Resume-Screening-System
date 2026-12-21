@@ -39,13 +39,12 @@ router = APIRouter()
 _copilot_svc = CopilotService()
 
 
-from core.rate_limiter import limiter
+from core.rate_limiter import rate_limit
 
 
 # ─── Copilot v2 Typed Streaming Protocol ──────────────────────────────────────
 
-@router.post("/v2/chat")
-@limiter.limit("60/hour")
+@router.post("/v2/chat", dependencies=[Depends(rate_limit(60, 3600))])
 async def chat_copilot_v2(
     request: Request,
     payload: CopilotV2ChatPayload,
@@ -57,7 +56,7 @@ async def chat_copilot_v2(
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
-    Production Copilot v2 Typed SSE Stream with SlowAPI Rate Limiting:
+    Production Copilot v2 Typed SSE Stream with Token Bucket Rate Limiting:
     Emits typed events (session, status, token, suggestions, usage, navigate, done),
     handles real client cancellation, keep-alive pings, and persists session history
     asynchronously using FastAPI BackgroundTasks.

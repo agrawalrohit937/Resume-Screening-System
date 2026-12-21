@@ -47,7 +47,6 @@ httpx==0.27.0
 redis>=4.6.0
 certifi>=2024.0.0
 fastapi-cache2==0.2.2
-slowapi>=0.1.9
 
 # ─── Environment & Logging ─────────────────────────────────────
 python-dotenv==1.0.1

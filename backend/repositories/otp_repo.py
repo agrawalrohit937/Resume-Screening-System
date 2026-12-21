@@ -53,20 +53,12 @@ class OTPRepository:
         }
         await r.setex(_key("otp", email, purpose), ttl, json.dumps(payload))
 
-        count_key = _key("otp_count", email, purpose)
-        if await r.incr(count_key) == 1:
-            await r.expire(count_key, 3600)
-
         payload.update({"_id": otp_id, "created_at": now, "expires_at": exp})
         return OTPModel(**payload)
 
     async def get_latest_active(self, email: str, purpose: OTPPurpose) -> Optional[OTPModel]:
         raw = await get_redis().get(_key("otp", email, purpose))
         return _to_model(raw) if raw else None
-
-    async def count_recent(self, email: str, purpose: OTPPurpose, window_minutes: int = 60) -> int:
-        val = await get_redis().get(_key("otp_count", email, purpose))
-        return int(val) if val else 0
 
     async def increment_attempts(self, email: str, purpose: OTPPurpose) -> None:
         r = get_redis()

@@ -32,7 +32,7 @@ from api.routes.jobs_recruiter import (  # noqa: F401
 )
 from config.db import get_pg_session_factory
 from core.config import settings
-from core.rate_limiter import limiter
+from core.rate_limiter import rate_limit
 from models.tables import Company, Job
 from repositories.company_repo import CompanyRepository
 from repositories.job_repo import JobRepository
@@ -381,8 +381,7 @@ async def get_job_detail(
     return _serialize_job_item(doc, applied_ids=applied_ids, company_profile=company_profile)
 
 
-@router.post("/{job_id}/match")
-@limiter.limit("10/minute")
+@router.post("/{job_id}/match", dependencies=[Depends(rate_limit(10, 60))])
 async def match_job_ats(
     request: Request,
     job_id: str,
