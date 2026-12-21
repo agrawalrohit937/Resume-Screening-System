@@ -610,9 +610,9 @@ export default function LiveInterviewV2() {
     detectionStatus?.setGraceCooldown?.(4500)
   }, [detectionStatus])
 
-  // Pre-load AI proctoring models as soon as candidate arrives on BRIEFING or SYSTEM_CHECK
+  // Pre-load AI proctoring models as soon as candidate arrives on BRIEFING
   useEffect(() => {
-    if (session.phase === SESSION_PHASE.BRIEFING || session.phase === SESSION_PHASE.SYSTEM_CHECK) {
+    if (session.phase === SESSION_PHASE.BRIEFING) {
       setLoadModels(true)
     }
   }, [session.phase])
