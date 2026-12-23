@@ -23,7 +23,7 @@ from pydantic import ValidationError
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
-from config.db import connect_db, disconnect_db, init_pg_db, close_pg_db
+from config.db import connect_db, disconnect_db
 from core.config import settings
 from core.logging import setup_logging, trace_context
 from core.rate_limiter import global_rate_limit_middleware

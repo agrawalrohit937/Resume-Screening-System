@@ -47,11 +47,7 @@ security = HTTPBearer(auto_error=False)
 
 
 # ─── Database ─────────────────────────────────────────────────────────────────
-from config.db import get_pg_db
-
-async def get_db():
-    async for session in get_pg_db():
-        yield session
+from config.db import get_db  # noqa: F401
 
 
 def get_current_tenant() -> str:

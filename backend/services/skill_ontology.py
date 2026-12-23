@@ -348,10 +348,8 @@ def normalize_skill(raw_skill: str) -> str:
     if not raw_skill or not isinstance(raw_skill, str):
         return ""
 
-    from core.feature_flags import FEATURE_OCCUPATION_GRAPH
-    if FEATURE_OCCUPATION_GRAPH:
-        from services.ontology.graph import get_ontology_graph
-        return get_ontology_graph().normalize_skill(raw_skill)
+    from services.ontology.graph import get_ontology_graph
+    return get_ontology_graph().normalize_skill(raw_skill)
     
     cleaned = re.sub(r"\s+", " ", raw_skill.strip().lower())
     
@@ -434,15 +432,13 @@ def get_all_known_skills() -> Set[str]:
     Returns a comprehensive set of all known canonical skills and alias strings
     for deterministic NLP pattern matching across all supported domains.
     """
-    from core.feature_flags import FEATURE_OCCUPATION_GRAPH
-    if FEATURE_OCCUPATION_GRAPH:
-        try:
-            from services.ontology.graph import get_ontology_graph
-            graph_skills = get_ontology_graph().get_all_known_skills()
-            if graph_skills:
-                return graph_skills
-        except Exception as e:
-            logger.warning("Failed to fetch skills from OccupationSkillGraph, falling back to overlay", error=str(e))
+    try:
+        from services.ontology.graph import get_ontology_graph
+        graph_skills = get_ontology_graph().get_all_known_skills()
+        if graph_skills:
+            return graph_skills
+    except Exception as e:
+        logger.warning("Failed to fetch skills from OccupationSkillGraph, falling back to overlay", error=str(e))
 
     known = set()
     known.update(SKILL_ALIASES.keys())
@@ -468,10 +464,8 @@ def evaluate_skill_fulfillment(required_skill: str, candidate_skills: List[str])
       Time: O(N_skills) where N_skills is number of candidate skills.
       Space: O(N_skills) for concept expansion.
     """
-    from core.feature_flags import FEATURE_OCCUPATION_GRAPH
-    if FEATURE_OCCUPATION_GRAPH:
-        from services.ontology.graph import get_ontology_graph
-        return get_ontology_graph().evaluate_skill_fulfillment(required_skill, candidate_skills)
+    from services.ontology.graph import get_ontology_graph
+    return get_ontology_graph().evaluate_skill_fulfillment(required_skill, candidate_skills)
 
     credit_table = get_skill_credit_table()
     if not required_skill or not isinstance(required_skill, str):

@@ -8,7 +8,6 @@ import pytest
 
 from services.nlp_extractor import extract_skills_deterministic
 from services.ontology.graph import get_ontology_graph
-import core.feature_flags as ff
 
 
 @pytest.fixture(autouse=True)

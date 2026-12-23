@@ -12,7 +12,6 @@ from services.scoring.contextual_skills import (
     evaluate_skill_context,
 )
 from services.scoring_engine import score_resume
-import core.feature_flags as ff
 
 
 @pytest.fixture(autouse=True)
@@ -118,9 +117,7 @@ def test_anti_keyword_stuffing_penalty():
     assert ev["credit"] <= 0.40  # Stuffed penalty applied
 
 
-def test_contextual_skills_flag_in_scoring_engine(monkeypatch):
-    monkeypatch.setattr(ff, "FEATURE_CONTEXTUAL_SKILLS", True)
-
+def test_contextual_skills_flag_in_scoring_engine():
     resume = {
         "raw_text": "Software Engineer with Python experience in production.",
         "skills": ["Python", "React"],
