@@ -96,8 +96,6 @@ class Settings(BaseSettings):
 
     OPENROUTER_API_KEY: Optional[str] = None
     OPENROUTER_MODEL: str = "openai/gpt-4o-mini"
-    OPENAI_API_KEY: Optional[str] = None
-    ANTHROPIC_API_KEY: Optional[str] = None
 
     # ── 10. OAuth Integrations ────────────────────────────────────────────────
     GOOGLE_CLIENT_ID: Optional[str] = None
