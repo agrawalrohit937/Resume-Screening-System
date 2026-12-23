@@ -1,15 +1,16 @@
 """
-AI Interview Service — LLM-powered question generation via Groq / OpenRouter / Anthropic
-Extends existing interview_service.py with real AI capabilities
+AI Interview Service — LLM-powered question generation via Groq → Gemini → Question Bank fallback.
+Extends existing interview_service.py with real AI capabilities.
 """
 
+import asyncio
 from typing import List, Optional, Dict, Any
 
 import httpx
 import structlog
 
 from core.config import settings
-from core.llm_client import groq_key_pool
+from core.llm_client import groq_key_pool, gemini_key_pool
 from schemas.resume_schema import ResumeModel
 from utils.json_utils import parse_llm_json
 
@@ -17,16 +18,15 @@ logger = structlog.get_logger(__name__)
 
 # ─── Provider Config ──────────────────────────────────────────────────────────
 GROQ_BASE = "https://api.groq.com/openai/v1/chat/completions"
-OPENROUTER_BASE = "https://openrouter.ai/api/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-120b"
-OPENROUTER_MODEL = "openai/gpt-4o-mini"
+GEMINI_MODEL = "gemini-2.5-flash"
 
 
 
 class AIInterviewService:
     """
     LLM-powered interview question generation.
-    Falls back through: Groq → OpenRouter → Anthropic → local templates
+    Falls back through: Groq (keys 1..5) → Gemini (keys 1..5) → Question Bank / local templates
     """
 
 
@@ -331,40 +331,32 @@ Evaluate this answer and return ONLY valid JSON (no markdown):
     _last_model_used: str = "template"
 
     async def _call_llm(self, prompt: str, max_tokens: int = 2000) -> str:
-        """Try LLM providers in order."""
-        # Try Groq first (fastest)
+        """
+        Try LLM providers in order:
+        1. Groq (rotates through all configured GROQ_API_KEY_1..5)
+        2. Gemini (rotates through all configured GEMINI_API_KEY_1..5)
+        3. Returns empty string so caller uses QUESTION_BANK / local templates
+        """
+        # 1. Try Groq first (fastest)
         if settings.groq_api_keys:
             result = await self._call_groq(prompt, max_tokens)
             if result:
                 self._last_model_used = f"groq/{GROQ_MODEL}"
                 return result
 
-        # Try OpenRouter
-        if getattr(settings, 'OPENROUTER_API_KEY', None):
-            result = await self._call_openrouter(prompt, max_tokens)
+        # 2. Fallback to Gemini key pool (keys 1..5)
+        if settings.gemini_api_keys:
+            result = await self._call_gemini(prompt, max_tokens)
             if result:
-                active_model = getattr(settings, 'OPENROUTER_MODEL', OPENROUTER_MODEL)
-                self._last_model_used = f"openrouter/{active_model}"
+                self._last_model_used = f"gemini/{GEMINI_MODEL}"
                 return result
 
-        # Try Anthropic (existing setting)
-        if settings.ANTHROPIC_API_KEY:
-            result = await self._call_anthropic(prompt, max_tokens)
-            if result:
-                self._last_model_used = "anthropic/claude-haiku"
-                return result
-
-        # Try OpenAI
-        if settings.OPENAI_API_KEY:
-            result = await self._call_openai(prompt, max_tokens)
-            if result:
-                self._last_model_used = "openai/gpt-3.5-turbo"
-                return result
-
+        # 3. Final fallback: caller uses QUESTION_BANK / local templates
         self._last_model_used = "template"
         return ""
 
     async def _call_groq(self, prompt: str, max_tokens: int) -> Optional[str]:
+        """Call Groq API, rotating through all available keys on rate limits."""
         async def _make_request(key: str) -> Optional[str]:
             if not key:
                 return None
@@ -373,13 +365,13 @@ Evaluate this answer and return ONLY valid JSON (no markdown):
                     GROQ_BASE,
                     headers={
                         "Authorization": f"Bearer {key}",
-                        "Content-Type": "application/json"
+                        "Content-Type": "application/json",
                     },
                     json={
                         "model": GROQ_MODEL,
                         "messages": [{"role": "user", "content": prompt}],
                         "max_tokens": max_tokens,
-                        "temperature": 0.7
+                        "temperature": 0.7,
                     },
                 )
                 data = r.json()
@@ -394,61 +386,27 @@ Evaluate this answer and return ONLY valid JSON (no markdown):
         try:
             return await groq_key_pool.execute_async_with_fallback(_make_request)
         except Exception as e:
-            logger.warning("Groq call failed", error=str(e))
+            logger.warning("All Groq keys failed", error=str(e))
             return None
 
-    async def _call_openrouter(self, prompt: str, max_tokens: int) -> Optional[str]:
-        api_key = getattr(settings, "OPENROUTER_API_KEY", None)
-        if not api_key:
-            return None
-        active_model = getattr(settings, "OPENROUTER_MODEL", OPENROUTER_MODEL)
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                r = await client.post(
-                    OPENROUTER_BASE,
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                        "HTTP-Referer": "https://careershala.tech",
-                        "X-Title": "CareerShala AI Interview",
-                    },
-                    json={
-                        "model": active_model,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": max_tokens,
-                    },
-                )
-                if r.status_code == 200:
-                    data = r.json()
-                    return data["choices"][0]["message"]["content"].strip()
-                logger.warning("OpenRouter interview call failed", status=r.status_code, text=r.text)
+    async def _call_gemini(self, prompt: str, max_tokens: int) -> Optional[str]:
+        """Call Gemini API, rotating through all available keys (1..5) on rate limits."""
+        async def _make_request(client) -> Optional[str]:
+            if not client:
                 return None
-        except Exception as e:
-            logger.warning("OpenRouter failed", error=str(e))
-            return None
+            response = await asyncio.to_thread(
+                client.models.generate_content,
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config={"max_output_tokens": max_tokens, "temperature": 0.7},
+            )
+            text = getattr(response, "text", None)
+            if not text:
+                raise ValueError("Gemini returned empty response")
+            return text.strip()
 
-    async def _call_anthropic(self, prompt: str, max_tokens: int) -> Optional[str]:
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                r = await client.post(
-                    "[https://api.anthropic.com/v1/messages](https://api.anthropic.com/v1/messages)",
-                    headers={"x-api-key": settings.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                    json={"model": "claude-haiku-20240307", "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]},
-                )
-                return r.json()["content"][0]["text"].strip()
+            return await gemini_key_pool.execute_async_with_fallback(_make_request)
         except Exception as e:
-            logger.warning("Anthropic failed", error=str(e))
-            return None
-
-    async def _call_openai(self, prompt: str, max_tokens: int) -> Optional[str]:
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                r = await client.post(
-                    "[https://api.openai.com/v1/chat/completions](https://api.openai.com/v1/chat/completions)",
-                    headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-                    json={"model": "gpt-3.5-turbo", "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens},
-                )
-                return r.json()["choices"][0]["message"]["content"].strip()
-        except Exception as e:
-            logger.warning("OpenAI failed", error=str(e))
+            logger.warning("All Gemini keys failed", error=str(e))
             return None

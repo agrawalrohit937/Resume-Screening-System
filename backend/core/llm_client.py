@@ -12,13 +12,7 @@ import time
 import structlog
 from typing import List, Optional, Callable, Any, Awaitable
 from langchain_groq import ChatGroq
-try:
-    from google import genai
-except ImportError:
-    try:
-        import google.generativeai as genai
-    except ImportError:
-        genai = None
+from google import genai
 from core.config import settings
 
 logger = structlog.get_logger(__name__)

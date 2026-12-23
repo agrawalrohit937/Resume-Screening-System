@@ -29,7 +29,6 @@ from services.scoring.criticality import JDCriticalityIndex, infer_criticality
 from services.scoring.experience_model import calculate_effective_experience
 from services.scoring.features import extract_scoring_features
 from services.embedding_service import embedding_model, EMBEDDING_MODEL_VERSION
-import core.feature_flags as ff
 
 def _record_metrics(start_t: float, status: str) -> None:
     pass
@@ -246,9 +245,9 @@ def _skills_score(
                 for alt in (norm_group - matched_in_group):
                     satisfied_group_alternatives.add(alt.lower())
 
-    # Build section index if contextual skill scoring is active
+    # Build section index for contextual skill scoring
     section_index = None
-    if ff.FEATURE_CONTEXTUAL_SKILLS and extracted_data:
+    if extracted_data:
         try:
             from services.scoring.contextual_skills import build_resume_section_index, evaluate_skill_context
             section_index = build_resume_section_index(extracted_data, raw_text=raw_text)
@@ -1742,18 +1741,15 @@ def _apply_profile(
         "active_weights": normalized_weights,
     }
 
-    # Dynamic Active Flags built from actual feature_flags module values
     active_flags = [
-        name for name, val in [
-            ("FEATURE_MULTI_VECTOR_EMBEDDING", ff.FEATURE_MULTI_VECTOR_EMBEDDING),
-            ("FEATURE_REAL_EXPERIENCE_MODEL", ff.FEATURE_REAL_EXPERIENCE_MODEL),
-            ("FEATURE_SPLIT_ELIGIBILITY", ff.FEATURE_SPLIT_ELIGIBILITY),
-            ("FEATURE_CRITICALITY_WEIGHTING", ff.FEATURE_CRITICALITY_WEIGHTING),
-            ("FEATURE_PROJECTS_SCORING", ff.FEATURE_PROJECTS_SCORING),
-            ("FEATURE_CONTEXTUAL_SKILLS", ff.FEATURE_CONTEXTUAL_SKILLS),
-            ("FEATURE_OCCUPATION_ADAPTERS", getattr(ff, "FEATURE_OCCUPATION_ADAPTERS", False)),
-            ("FEATURE_CREDENTIAL_VERIFICATION", getattr(ff, "FEATURE_CREDENTIAL_VERIFICATION", False)),
-        ] if val
+        "FEATURE_MULTI_VECTOR_EMBEDDING",
+        "FEATURE_REAL_EXPERIENCE_MODEL",
+        "FEATURE_SPLIT_ELIGIBILITY",
+        "FEATURE_CRITICALITY_WEIGHTING",
+        "FEATURE_PROJECTS_SCORING",
+        "FEATURE_CONTEXTUAL_SKILLS",
+        "FEATURE_OCCUPATION_ADAPTERS",
+        "FEATURE_CREDENTIAL_VERIFICATION",
     ]
 
     features_obj = extract_scoring_features(

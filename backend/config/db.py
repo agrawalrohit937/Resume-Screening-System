@@ -83,37 +83,8 @@ def get_pg_session_factory() -> async_sessionmaker[AsyncSession]:
     return _pg_session_factory
 
 
-async def init_pg_db(create_all: bool = False) -> None:
-    """Initialize Postgres engine and optionally create all declared tables."""
-    try:
-        engine = get_pg_engine()
-        async with engine.connect() as conn:
-            res = await conn.execute(text("SELECT 1;"))
-            _ = res.scalar()
-        logger.info("PostgreSQL engine connected successfully")
-
-        if create_all:
-            import models  # noqa: F401
-            async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.create_all)
-            logger.info("PostgreSQL tables ensured via SQLAlchemy Base.metadata.create_all")
-    except Exception as exc:
-        logger.error("Failed to initialize PostgreSQL engine", error=str(exc))
-        raise exc
-
-
-async def close_pg_db() -> None:
-    """Gracefully dispose the Postgres connection engine pool."""
-    global _pg_engine, _pg_session_factory
-    if _pg_engine is not None:
-        await _pg_engine.dispose()
-        logger.info("PostgreSQL engine pool disposed")
-        _pg_engine = None
-        _pg_session_factory = None
-
-
 # ─── 2. FastAPI Session Dependency ────────────────────────────────────────────
-async def get_pg_db() -> AsyncGenerator[AsyncSession, None]:
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """FastAPI Dependency yielding transactional AsyncSession per request."""
     factory = get_pg_session_factory()
     async with factory() as session:
@@ -123,13 +94,6 @@ async def get_pg_db() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
-
-
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """Standard FastAPI dependency yielding transactional AsyncSession."""
-    async for session in get_pg_db():
-        yield session
-
 
 
 # ─── 3. Application Lifecycle Connect & Disconnect ────────────────────────────
@@ -147,14 +111,6 @@ async def connect_db() -> None:
             import models  # noqa: F401
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
-                # Self-healing migration: Ensure team_invites.token is TEXT to accommodate long JWT tokens
-                await conn.execute(
-                    text(
-                        "DO $$ BEGIN "
-                        "ALTER TABLE team_invites ALTER COLUMN token TYPE TEXT; "
-                        "EXCEPTION WHEN undefined_table THEN NULL; END $$;"
-                    )
-                )
             logger.info("PostgreSQL schema verified and tables ensured")
         except Exception as e:
             logger.warning("Auto table creation notice", error=str(e))
@@ -165,5 +121,10 @@ async def connect_db() -> None:
 
 async def disconnect_db() -> None:
     """Dispose PostgreSQL engine connections."""
-    await close_pg_db()
+    global _pg_engine, _pg_session_factory
+    if _pg_engine is not None:
+        await _pg_engine.dispose()
+        logger.info("PostgreSQL engine pool disposed")
+        _pg_engine = None
+        _pg_session_factory = None
     logger.info("PostgreSQL engine disconnected successfully")

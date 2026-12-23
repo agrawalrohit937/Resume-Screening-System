@@ -25,8 +25,6 @@ async def _noop_connect(*args, **kwargs):
     pass
 config.db.connect_db = _noop_connect
 config.db.disconnect_db = _noop_connect
-config.db.init_pg_db = _noop_connect
-config.db.close_pg_db = _noop_connect
 
 class MockResult:
     def __init__(self, items=None, rowcount=None):
