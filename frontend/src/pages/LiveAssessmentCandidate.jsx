@@ -545,18 +545,16 @@ export default function LiveAssessmentCandidate() {
 
   useEffect(() => {
     clearTimeout(silenceTimerRef.current)
-    if (phase !== CANDIDATE_PHASE.ACTIVE || aiSpeaking || !stt?.listening) return
-    if (!fullSpokenCandidate) return
+    if (phase !== CANDIDATE_PHASE.ACTIVE || aiSpeaking) return
+    if (!fullSpokenCandidate || fullSpokenCandidate.length < 5) return
 
-    if (fullSpokenCandidate.length >= 5) {
-      silenceTimerRef.current = setTimeout(() => {
-        if (autoSubmittingRef.current) return
-        autoSubmittingRef.current = true
-        handleSubmitAnswer({ answerText: fullSpokenCandidate, answerSource: 'voice' })
-      }, 2400)
-    }
+    silenceTimerRef.current = setTimeout(() => {
+      if (autoSubmittingRef.current) return
+      autoSubmittingRef.current = true
+      handleSubmitAnswer({ answerText: fullSpokenCandidate, answerSource: 'voice' })
+    }, 2400)
     return () => clearTimeout(silenceTimerRef.current)
-  }, [fullSpokenCandidate, phase, aiSpeaking, stt?.listening])
+  }, [fullSpokenCandidate, phase, aiSpeaking])
 
   useEffect(() => {
     if (phase !== CANDIDATE_PHASE.SUBMITTING_QUESTION) {

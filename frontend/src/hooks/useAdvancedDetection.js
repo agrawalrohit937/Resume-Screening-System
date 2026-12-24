@@ -124,8 +124,8 @@ export function useAdvancedDetection({
       offscreenCanvasRef.current = c
 
       const coco = document.createElement('canvas')
-      coco.width = 192
-      coco.height = 144
+      coco.width = 320
+      coco.height = 240
       cocoCanvasRef.current = coco
     }
   }, [])
@@ -581,11 +581,12 @@ export function useAdvancedDetection({
         if (cocoCanvasRef.current) {
           const offCtx = cocoCanvasRef.current.getContext('2d', { willReadFrequently: true })
           if (offCtx) {
-            offCtx.drawImage(vid, 0, 0, 192, 144)
+            offCtx.drawImage(vid, 0, 0, 320, 240)
             objTarget = cocoCanvasRef.current
           }
         }
-        const predictions = await cocoModelRef.current.detect(objTarget)
+        // Pass explicit minScore (0.35) because coco-ssd defaults to 0.50 internally
+        const predictions = await cocoModelRef.current.detect(objTarget, 10, 0.35)
         if (isCancelled) return
 
         const suspiciousObjects = (predictions || []).filter(p => {
