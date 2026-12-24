@@ -245,7 +245,7 @@ async def build_job_applications_response(
             raw_match_score = raw_match_score if (raw_match_score and raw_match_score > 0) else calc_val
             raw_recruiter_score = raw_recruiter_score if (raw_recruiter_score and raw_recruiter_score > 0) else calc_val
 
-        app_id_str = str(app["_id"])
+        app_id_str = str(app["id"])
         enriched_applications.append({
             "id": app_id_str,
             "_id": app_id_str,
@@ -284,7 +284,7 @@ async def build_job_applications_response(
         })
 
     job_info = {
-        "id": str(job_doc["_id"]),
+        "id": str(job_doc["id"]),
         "title": job_doc.get("title", "Untitled Role"),
         "company_name": job_doc.get("company_name", "Company"),
         "location": job_doc.get("location", "Remote"),

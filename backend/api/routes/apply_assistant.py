@@ -33,7 +33,7 @@ ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
 
 def _user_id(current_user) -> str:
-    return str(getattr(current_user, "id", None) or current_user["_id"])
+    return str(getattr(current_user, "id", None) or current_user["id"])
 
 
 @router.post("/extract-from-screenshot", response_model=JobDetailsExtractionResponse)
@@ -110,7 +110,7 @@ def _to_draft_response(doc: dict) -> ApplyDraftResponse:
     cover_letter_text = (edit_draft.get("cover_letter_text") or "").strip() or gen_draft.get("cover_letter_text")
 
     ats_ref = doc.get("ats_result_ref") or {}
-    app_id = str(doc.get("_id") or doc.get("id") or "")
+    app_id = str(doc.get("id") or doc.get("id") or "")
     now = datetime.now(timezone.utc)
     return ApplyDraftResponse(
         application_id=app_id,
@@ -209,7 +209,7 @@ async def get_active_draft(current_user=Depends(get_current_user)):
     items, total = await service.get_history(user_id=_user_id(current_user), page=1, page_size=5)
     for item in items:
         if item.get("status") in ("draft", "ready_for_review", "sending"):
-            full_doc = await service.repo.get_by_id(str(item["_id"]), _user_id(current_user))
+            full_doc = await service.repo.get_by_id(str(item["id"]), _user_id(current_user))
             if full_doc:
                 return _to_draft_response(full_doc)
     return None
@@ -245,7 +245,7 @@ async def send_application(
         user_repo=user_repo,
     )
     return ApplySendResponse(
-        application_id=str(doc["_id"]),
+        application_id=str(doc["id"]),
         status=doc["status"],
         sent_at=doc.get("send_metadata", {}).get("sent_at"),
     )
@@ -261,7 +261,7 @@ async def get_history(
     return ApplicationHistoryResponse(
         items=[
             ApplicationHistoryItem(
-                application_id=str(i["_id"]),
+                application_id=str(i["id"]),
                 company_name=i["company_name"],
                 job_title=i["job_title"],
                 status=i["status"],

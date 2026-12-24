@@ -763,7 +763,7 @@ async def build_or_sync_user_portfolio(
         u_row = (await session.execute(select(User).where(User.id == str(user_id)))).scalar_one_or_none()
         if u_row:
             user_doc = {c.name: getattr(u_row, c.name) for c in User.__table__.columns}
-            user_doc["_id"] = u_row.id
+            user_doc["id"] = u_row.id
 
         r_row = (
             await session.execute(
@@ -784,7 +784,7 @@ async def build_or_sync_user_portfolio(
             ).scalar_one_or_none()
         if r_row:
             resume_doc = {c.name: getattr(r_row, c.name) for c in Resume.__table__.columns}
-            resume_doc["_id"] = r_row.id
+            resume_doc["id"] = r_row.id
 
     stored_resume_url = ""
     if user_doc:
@@ -808,7 +808,7 @@ async def build_or_sync_user_portfolio(
             doc["skills"] = sanitize_portfolio_skills(doc["skills"])
 
         if len(cleaned_projects) >= 1:
-            doc["_id"] = str(doc["_id"])
+            doc["id"] = str(doc["id"])
             return {"status": "success", "data": doc}
 
     parsed = resume_doc.get("parsed_data", {}) if resume_doc else {}

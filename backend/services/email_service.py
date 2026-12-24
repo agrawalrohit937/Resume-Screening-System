@@ -923,7 +923,7 @@ async def send_job_alert_email(
         raw_loc = str(job.get("location") or "Remote").strip()
         raw_mode = str(job.get("work_mode") or job.get("job_type") or job.get("type") or "").strip()
         salary = escape(str(job.get("salary_range") or job.get("salary") or "")) if (job.get("salary_range") or job.get("salary")) else None
-        job_id = str(job.get("id") or job.get("_id") or "")
+        job_id = str(job.get("id") or job.get("id") or "")
         job_url = f"{frontend_url}/jobs?jobId={job_id}" if job_id else f"{frontend_url}/jobs"
 
         # Company logo resolution: dynamically use employer's company_logo_url
@@ -1058,7 +1058,7 @@ async def send_job_alert_email(
         comp = j.get("company_name", "CareerShala Partner")
         loc = j.get("location", "Remote")
         mode = j.get("work_mode", "")
-        jid = str(j.get("id") or j.get("_id") or "")
+        jid = str(j.get("id") or j.get("id") or "")
         jurl = f"{frontend_url}/jobs?jobId={jid}" if jid else f"{frontend_url}/jobs"
 
         loc_str = f"Location: {loc} ({mode})" if mode else f"Location: {loc}"

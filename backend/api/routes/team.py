@@ -474,7 +474,7 @@ async def list_team_members(
         clean_status = raw_status.value if hasattr(raw_status, "value") else str(raw_status).replace("UserStatus.", "").lower().strip()
         members.append(
             TeamMemberItem(
-                id=str(m.get("id") or m.get("_id")),
+                id=str(m.get("id") or m.get("id")),
                 email=m.get("email", ""),
                 full_name=m.get("full_name", ""),
                 role=str(m.get("role", "recruiter")),
@@ -497,7 +497,7 @@ async def list_team_members(
         invite_link = f"{frontend_base}/accept-invite?token={token}" if token else None
         pending_invites.append(
             PendingInviteItem(
-                id=str(inv.get("id") or inv.get("_id")),
+                id=str(inv.get("id") or inv.get("id")),
                 email=inv.get("email", ""),
                 role=inv.get("role", ""),
                 tenant_id=inv.get("tenant_id", tenant_id),

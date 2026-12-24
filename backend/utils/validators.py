@@ -20,17 +20,10 @@ class DocumentId:
         return is_valid_document_id(value)
 
 
-ObjectId = DocumentId
-is_valid_object_id = is_valid_document_id
-
-
 def validate_document_id(value: str, field_name: str = "ID") -> str:
     if not is_valid_document_id(value):
         raise ValueError(f"Invalid {field_name}: '{value}' is not a valid document ID")
     return value
-
-
-validate_object_id = validate_document_id
 
 
 def is_valid_github_username(username: str) -> bool:

@@ -164,7 +164,7 @@ async def create_job(
     }
 
     created = await job_repo.create(job_doc)
-    job_id = str(created.get("id") or created.get("_id"))
+    job_id = str(created.get("id") or created.get("id"))
     logger.info("Job posted successfully", job_id=job_id, company=job_doc["company_name"], occupation_code=occ_code)
 
     return JobResponse(
@@ -224,10 +224,10 @@ async def get_my_posted_jobs(
         docs = []
         for j in res.scalars().all():
             d = {c.name: getattr(j, c.name) for c in Job.__table__.columns}
-            d["_id"] = d.get("id")
+            d["id"] = d.get("id")
             docs.append(d)
 
-        job_ids = [str(d["_id"]) for d in docs]
+        job_ids = [str(d["id"]) for d in docs]
         app_counts: Dict[str, int] = {}
         if job_ids:
             counts_res = await sess.execute(
@@ -248,7 +248,7 @@ async def get_my_posted_jobs(
 
     jobs = [
         {
-            "id": str(d["_id"]),
+            "id": str(d["id"]),
             "company_name": d.get("company_name", ""),
             "title": d.get("title", ""),
             "jd_text_raw": d.get("jd_text_raw", ""),
@@ -260,7 +260,7 @@ async def get_my_posted_jobs(
             "status": d.get("status", "open"),
             "department": d.get("department"),
             "tenant_id": d.get("tenant_id"),
-            "applicant_count": app_counts.get(str(d["_id"]), int(d.get("applicant_count", 0))),
+            "applicant_count": app_counts.get(str(d["id"]), int(d.get("applicant_count", 0))),
             "created_at": d.get("created_at", datetime.now(timezone.utc)).isoformat()
             if hasattr(d.get("created_at"), "isoformat")
             else str(d.get("created_at", "")),
@@ -597,7 +597,7 @@ async def update_job(
                     required_skills=updated_doc.get("required_skills", []),
                     min_years=updated_doc.get("min_years"),
                 )
-                await job_repo.update_candidate_application(job_id, str(app["_id"]), {
+                await job_repo.update_candidate_application(job_id, str(app["id"]), {
                     "match_score": round(float(dual.get("candidate_score", 0.0)), 1),
                     "quality_score": round(float(dual.get("quality_score", dual.get("recruiter_score", 0.0))), 1),
                     "eligibility": dual.get("eligibility") or {"status": "eligible", "checks": []},
@@ -609,7 +609,7 @@ async def update_job(
                 })
                 rescored_count += 1
             except Exception as re_err:
-                logger.warning("Failed to re-score application during job update", app_id=str(app.get("_id")), error=str(re_err))
+                logger.warning("Failed to re-score application during job update", app_id=str(app.get("id")), error=str(re_err))
 
     return {
         "success": True,
@@ -678,7 +678,7 @@ async def override_application_eligibility(
 
     updated_app = await job_repo.get_candidate_application(job_id, app_id) or app
     return ApplicationResponse(
-        id=str(updated_app["_id"]),
+        id=str(updated_app["id"]),
         job_id=updated_app["job_id"],
         candidate_id=updated_app["candidate_id"],
         resume_id=updated_app["resume_id"],

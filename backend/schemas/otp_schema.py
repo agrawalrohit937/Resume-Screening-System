@@ -15,7 +15,7 @@ class OTPPurpose(str, Enum):
 
 
 class OTPModel(BaseModel):
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     email: str
     purpose: OTPPurpose
     otp_hash: str

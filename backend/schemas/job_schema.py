@@ -25,7 +25,7 @@ class JobModel(BaseModel):
     """Domain DTO for Job."""
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
 
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     company_name: str
     title: str
     jd_text_raw: str

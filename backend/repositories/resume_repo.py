@@ -21,7 +21,7 @@ def _resume_to_pydantic(row: Resume) -> ResumeModel:
     d = {c.name: getattr(row, c.name) for c in Resume.__table__.columns if getattr(row, c.name) is not None}
     res_id = str(getattr(row, "id", None) or d.get("id"))
     d["id"] = res_id
-    d["_id"] = res_id
+    d["id"] = res_id
     return ResumeModel(**d)
 
 
@@ -32,7 +32,7 @@ class ResumeRepository(BaseRepository):
     # ─── Create ───────────────────────────────────────────────────────────────
     async def create(self, resume_data: dict) -> ResumeModel:
         data = dict(resume_data)
-        r_id = str(data.pop("_id", None) or data.pop("id", None) or gen_uuid_str())
+        r_id = str(data.pop("id", None) or data.pop("id", None) or gen_uuid_str())
         now = datetime.now(timezone.utc)
         status_val = data.get("status", ResumeStatus.PENDING)
         status_str = status_val.value if hasattr(status_val, "value") else str(status_val)

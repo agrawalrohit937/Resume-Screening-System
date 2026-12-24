@@ -22,7 +22,7 @@ def _capp_to_pydantic(row: CareerApplication) -> CareerApplicationModel:
     d = {c.name: getattr(row, c.name) for c in CareerApplication.__table__.columns}
     capp_id = str(d.get("id"))
     d["id"] = capp_id
-    d["_id"] = capp_id
+    d["id"] = capp_id
     return CareerApplicationModel(**d)
 
 
@@ -32,7 +32,7 @@ class CareerApplicationRepository(BaseRepository):
     async def create(self, data: dict) -> CareerApplicationModel:
         now = datetime.now(timezone.utc)
         c_data = dict(data)
-        c_id = str(c_data.pop("_id", None) or c_data.pop("id", None) or gen_uuid_str())
+        c_id = str(c_data.pop("id", None) or c_data.pop("id", None) or gen_uuid_str())
         inst = CareerApplication(
             id=c_id,
             applicant_name=str(c_data.get("applicant_name", "")),

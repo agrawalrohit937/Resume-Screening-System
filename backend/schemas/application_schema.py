@@ -54,7 +54,7 @@ class CareerApplicationStatus(str, Enum):
 
 
 class CareerApplicationModel(BaseModel):
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     applicant_name: str
     email: str
     role_title: str
@@ -106,7 +106,7 @@ def new_application_document(
 
 class ApplicationModel(BaseModel):
     """Domain DTO for candidate job applications."""
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     job_id: str
     candidate_id: str
     resume_id: str
@@ -175,7 +175,7 @@ def _validate_document_id(v: str) -> str:
     return v
 
 
-_validate_object_id = _validate_document_id
+_validate_document_id = _validate_document_id
 
 
 # ---------- Requests ----------
@@ -187,7 +187,7 @@ class ApplyDraftRequest(BaseModel):
     hr_email: Optional[EmailStr] = None
     job_description: str = Field(..., min_length=20, description="Raw JD text")
 
-    _validate_resume_id = field_validator("resume_id")(_validate_object_id)
+    _validate_resume_id = field_validator("resume_id")(_validate_document_id)
 
 
 class ApplyDraftUpdateRequest(BaseModel):
@@ -251,7 +251,7 @@ class ATSScoreRequest(BaseModel):
     resume_id: str = Field(..., description="ID of an already-parsed resume owned by the current user")
     job_description: str = Field(..., min_length=20, description="Raw JD text")
 
-    _validate_resume_id = field_validator("resume_id")(_validate_object_id)
+    _validate_resume_id = field_validator("resume_id")(_validate_document_id)
 
 
 class ATSScoreResponse(BaseModel):

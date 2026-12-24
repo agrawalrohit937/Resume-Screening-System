@@ -45,7 +45,7 @@ router = APIRouter(tags=["Portfolio Generator"])
 
 
 def _authenticated_user_id(current_user) -> str:
-    return str(getattr(current_user, "id", None) or current_user["_id"])
+    return str(getattr(current_user, "id", None) or current_user["id"])
 
 
 # ─── Helper to optionally get current user ID ─────────────────────────────────
@@ -280,7 +280,7 @@ async def check_slug_availability(
 
     if existing_profile:
         profile_uid = str(existing_profile.get("user_id", ""))
-        if user_id and (profile_uid == str(user_id) or str(existing_profile.get("_id")) == str(user_id)):
+        if user_id and (profile_uid == str(user_id) or str(existing_profile.get("id")) == str(user_id)):
             return {
                 "status": "success",
                 "available": True,
@@ -296,7 +296,7 @@ async def check_slug_availability(
     existing_user = await user_repo.get_by_portfolio_slug(clean_slug)
 
     if existing_user:
-        user_uid = str(getattr(existing_user, "id", None) or (existing_user.get("_id") or existing_user.get("id") if isinstance(existing_user, dict) else ""))
+        user_uid = str(getattr(existing_user, "id", None) or (existing_user.get("id") or existing_user.get("id") if isinstance(existing_user, dict) else ""))
         if user_id and user_uid == str(user_id):
             return {
                 "status": "success",
@@ -346,7 +346,7 @@ async def save_portfolio(
             )
 
     profile_dict = profile.model_dump(by_alias=True, exclude_unset=True)
-    profile_dict.pop("_id", None)
+    profile_dict.pop("id", None)
     profile_dict.pop("id", None)
     profile_dict["username"] = clean_username
     if uid:
@@ -444,7 +444,7 @@ async def get_public_portfolio(username: str, portfolio_repo: PortfolioRepositor
             detail="Portfolio not found or is currently private."
         )
 
-    doc["_id"] = str(doc.get("_id", ""))
+    doc["id"] = str(doc.get("id", ""))
     doc["email"] = "protected@careershal.internal"
     if not doc.get("show_resume_publicly"):
         doc["resume_file_url"] = ""

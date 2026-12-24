@@ -128,7 +128,7 @@ async def get_assigned_interviews_route(
     if not apps:
         return []
 
-    app_ids = [str(a.get("id") or a.get("_id")) for a in apps]
+    app_ids = [str(a.get("id") or a.get("id")) for a in apps]
     cand_ids = [str(a.get("candidate_id") or a.get("user_id")) for a in apps if (a.get("candidate_id") or a.get("user_id"))]
 
     # Batch fetch Users for profile picture
@@ -178,7 +178,7 @@ async def get_assigned_interviews_route(
     results: List[Dict[str, Any]] = []
 
     for app in apps:
-        app_id_str = str(app.get("id") or app.get("_id"))
+        app_id_str = str(app.get("id") or app.get("id"))
         cand_id_str = str(app.get("candidate_id") or app.get("user_id") or "unknown_cand")
         app_job_id = app.get("job_id")
         job = job_cache.get(app_job_id)
@@ -227,7 +227,7 @@ async def get_scorecards_by_application_route(
     for sc in scorecards:
         d = dict(sc)
         if "_id" in d:
-            d["_id"] = str(d["_id"])
+            d["id"] = str(d["id"])
         if "submitted_at" in d and hasattr(d["submitted_at"], "isoformat"):
             d["submitted_at"] = d["submitted_at"].isoformat()
         results.append(d)

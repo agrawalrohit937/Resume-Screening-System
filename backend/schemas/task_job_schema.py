@@ -24,7 +24,7 @@ class JobType(str, Enum):
 
 
 class TaskJobModel(BaseModel):
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     job_id: str
     tenant_id: str = "default"
     user_id: Optional[str] = None

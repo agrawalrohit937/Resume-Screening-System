@@ -18,7 +18,7 @@ def _gamification_to_dict(row: UserGamification) -> Optional[Dict[str, Any]]:
     d = {c.name: getattr(row, c.name) for c in UserGamification.__table__.columns}
     gam_id = str(d.get("id"))
     d["id"] = gam_id
-    d["_id"] = gam_id
+    d["id"] = gam_id
     return d
 
 
