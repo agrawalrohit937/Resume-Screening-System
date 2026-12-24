@@ -245,13 +245,13 @@ async def test_api_session_endpoints(client, user_a_token, copilot_repo):
     res = await client.post(f"{API}/sessions", json={"title": "API Test Session"}, headers=headers)
     assert res.status_code == 201
     s_data = res.json()
-    session_id = s_data["_id"]
+    session_id = s_data["id"]
     assert s_data["title"] == "API Test Session"
 
     # 2. Get session via GET /sessions/{id}
     res_get = await client.get(f"{API}/sessions/{session_id}", headers=headers)
     assert res_get.status_code == 200
-    assert res_get.json()["_id"] == session_id
+    assert res_get.json()["id"] == session_id
 
     # 3. Patch session (pin it)
     res_patch = await client.patch(

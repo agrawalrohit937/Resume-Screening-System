@@ -645,7 +645,14 @@ export default function Profile() {
                   <div className="flex items-center gap-2 mt-3" onClick={(e) => e.stopPropagation()}>
                     {user?.profile_resume_url && (
                       <a
-                        href={user.profile_resume_url}
+                        href={(() => {
+                          let url = user.profile_resume_url
+                          if (url.startsWith('/api')) {
+                            const apiOrigin = import.meta.env.VITE_API_URL?.replace('/api/v1', '') || window.location.origin
+                            url = apiOrigin + url
+                          }
+                          return url
+                        })()}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-50 text-xs font-bold shadow-2xs transition-colors"

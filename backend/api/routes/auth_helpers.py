@@ -22,8 +22,24 @@ from schemas.otp_schema import OTPPurpose
 from repositories.user_repo import UserRepository
 from repositories.otp_repo import OTPRepository
 from services.otp_service import OTPService
+from services.cloudinary_service import extract_public_id_from_url, generate_signed_resume_url
 
 COOKIE_SETTINGS = {"httponly": True, "secure": False, "samesite": "lax"}
+
+
+def _sign_profile_resume_url(url: Optional[str]) -> Optional[str]:
+    """Return a time-limited signed Cloudinary URL when profile_resume_url points to Cloudinary."""
+    if not url or "cloudinary.com" not in url:
+        return url
+    try:
+        pid = extract_public_id_from_url(url)
+        if pid:
+            signed = generate_signed_resume_url(pid, expires_in=7200)
+            if signed:
+                return signed
+    except Exception:
+        pass
+    return url
 
 
 def user_to_public(user: UserModel) -> UserPublicResponse:
@@ -81,7 +97,7 @@ def user_to_public(user: UserModel) -> UserPublicResponse:
         last_login_method=user.last_login_method or user.auth_method,
         linked_accounts=user.linked_accounts or {},
         # ── Primary profile resume fields ──────────────────────────────────
-        profile_resume_url=user.profile_resume_url,
+        profile_resume_url=_sign_profile_resume_url(user.profile_resume_url),
         profile_resume_name=user.profile_resume_name,
         has_password=bool(user.hashed_password),
         portfolio_slug=getattr(user, "portfolio_slug", None),

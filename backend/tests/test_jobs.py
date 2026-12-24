@@ -173,7 +173,7 @@ async def test_update_job_with_active_applicants_rejects_core_changes():
 
     job_oid = "660000000000000000000088"
     existing_job = {
-        "_id": job_oid,
+        "id": job_oid,
         "id": str(job_oid),
         "company_name": "Acme Corp",
         "title": "Senior Engineer",
@@ -307,7 +307,7 @@ async def test_match_job_ats_resolves_open_job_cross_tenant():
 
     job_oid = "660000000000000000000099"
     job_record = {
-        "_id": job_oid,
+        "id": job_oid,
         "title": "Junior Python Developer",
         "company_name": "TechCorp",
         "jd_text_raw": "Python, FastAPI, SQL",
@@ -318,7 +318,7 @@ async def test_match_job_ats_resolves_open_job_cross_tenant():
     }
 
     resume_doc = {
-        "_id": "660000000000000000000077",
+        "id": "660000000000000000000077",
         "user_id": str(candidate.id),
         "parsed_data": {
             "skills": ["Python", "FastAPI", "Git"],
@@ -387,7 +387,7 @@ async def test_match_job_ats_allows_external_jobs():
 
     external_job_oid = "660000000000000000000095"
     external_job_record = {
-        "_id": external_job_oid,
+        "id": external_job_oid,
         "title": "Senior React Developer",
         "company_name": "Global Tech",
         "jd_text_raw": "Looking for a Senior React and TypeScript developer with frontend architecture expertise.",
@@ -400,7 +400,7 @@ async def test_match_job_ats_allows_external_jobs():
     }
 
     resume_doc = {
-        "_id": "660000000000000000000077",
+        "id": "660000000000000000000077",
         "user_id": str(candidate.id),
         "parsed_data": {
             "skills": ["React", "TypeScript", "Redux"],
@@ -486,7 +486,7 @@ async def test_list_jobs_strict_has_applied_logic():
     mock_docs = [
         # Job 1: Applied by this candidate
         {
-            "_id": job1_id,
+            "id": job1_id,
             "title": "Job 1 (Applied)",
             "company_name": "Company A",
             "status": "open",
@@ -495,7 +495,7 @@ async def test_list_jobs_strict_has_applied_logic():
         },
         # Job 2: User is creator (created_by), but DID NOT apply
         {
-            "_id": job2_id,
+            "id": job2_id,
             "title": "Job 2 (Created By User)",
             "company_name": "Company B",
             "status": "open",
@@ -504,7 +504,7 @@ async def test_list_jobs_strict_has_applied_logic():
         },
         # Job 3: Same tenant, but DID NOT apply
         {
-            "_id": job3_id,
+            "id": job3_id,
             "title": "Job 3 (Same Tenant)",
             "company_name": "Company C",
             "status": "open",
@@ -513,7 +513,7 @@ async def test_list_jobs_strict_has_applied_logic():
         },
         # Job 4: Applied by a DIFFERENT candidate
         {
-            "_id": job4_id,
+            "id": job4_id,
             "title": "Job 4 (Other Applicant)",
             "company_name": "Company D",
             "status": "open",
@@ -594,7 +594,7 @@ async def test_list_jobs_inclusive_or_tenant_isolation_and_external():
     mock_docs = [
         # Internal job for careershala-services
         {
-            "_id": "660000000000000000000021",
+            "id": "660000000000000000000021",
             "title": "Fullstack Developer",
             "company_name": "Careershala",
             "status": "Open",
@@ -606,7 +606,7 @@ async def test_list_jobs_inclusive_or_tenant_isolation_and_external():
         },
         # External scraped job
         {
-            "_id": "660000000000000000000022",
+            "id": "660000000000000000000022",
             "title": "Backend Architect",
             "company_name": "Google",
             "status": "Published",
@@ -680,7 +680,7 @@ async def test_get_job_detail_allows_recruiter_and_candidate_on_external_job():
 
     job_oid = "660000000000000000000033"
     mock_job = {
-        "_id": job_oid,
+        "id": job_oid,
         "title": "Machine Learning Engineer",
         "company_name": "DeepMind",
         "status": "published",
@@ -732,7 +732,7 @@ async def test_list_jobs_skill_filter_lenient_fallback_for_external_jobs():
     mock_docs = [
         # External scraped job with empty required_skills: [] but Python in jd_text_raw
         {
-            "_id": "660000000000000000000041",
+            "id": "660000000000000000000041",
             "title": "Senior Software Engineer",
             "company_name": "Anthropic",
             "status": "open",
@@ -797,7 +797,7 @@ async def test_explore_jobs_merges_internal_and_external_with_priority_sort():
     mock_docs = [
         # Internal platform job
         {
-            "_id": "660000000000000000000051",
+            "id": "660000000000000000000051",
             "title": "Staff Backend Engineer",
             "company_name": "Razorpay",
             "status": "open",
@@ -811,7 +811,7 @@ async def test_explore_jobs_merges_internal_and_external_with_priority_sort():
         },
         # External scraped job
         {
-            "_id": "660000000000000000000052",
+            "id": "660000000000000000000052",
             "title": "Frontend Lead",
             "company_name": "Microsoft",
             "status": "open",
