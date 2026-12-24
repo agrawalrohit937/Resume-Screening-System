@@ -75,18 +75,16 @@ const CandidateVoiceOverlay = React.memo(function CandidateVoiceOverlay({
 
   useEffect(() => {
     clearTimeout(silenceTimerRef.current)
-    if (isSpeaking || loading || !isRecording) return
-    if (!fullSpoken) return
+    if (isSpeaking || loading) return
+    if (!fullSpoken || fullSpoken.length < 5) return
 
-    if (fullSpoken.length >= 5) {
-      silenceTimerRef.current = setTimeout(() => {
-        if (autoSubmittingRef.current) return
-        autoSubmittingRef.current = true
-        onSubmit({ answerText: fullSpoken, answerSource: 'spoken' })
-      }, 2400)
-    }
+    silenceTimerRef.current = setTimeout(() => {
+      if (autoSubmittingRef.current) return
+      autoSubmittingRef.current = true
+      onSubmit({ answerText: fullSpoken, answerSource: 'spoken' })
+    }, 2400)
     return () => clearTimeout(silenceTimerRef.current)
-  }, [fullSpoken, isSpeaking, loading, isRecording])
+  }, [fullSpoken, isSpeaking, loading, onSubmit])
 
   useEffect(() => {
     if (!loading) autoSubmittingRef.current = false
@@ -170,7 +168,7 @@ export default function LiveInterviewV2() {
     active: Boolean(loadModels || session.phase === SESSION_PHASE.ACTIVE),
     isLive: session.phase === SESSION_PHASE.ACTIVE,
     faceInterval: 650,
-    objectInterval: 4000,
+    objectInterval: 2500,
   })
 
   const handleDismissWarning = useCallback(() => {
