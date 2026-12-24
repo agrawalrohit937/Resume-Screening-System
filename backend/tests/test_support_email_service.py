@@ -120,7 +120,7 @@ def test_support_ticket_repo_normalizes_naive_datetimes_to_utc():
     repo = SupportTicketRepository(SimpleNamespace(support_tickets=SimpleNamespace()))
     normalized = repo._serialize(
         {
-            "_id": 123,
+            "id": 123,
             "created_at": datetime(2026, 7, 21, 9, 0, 0),
             "messages": [
                 {
@@ -131,7 +131,7 @@ def test_support_ticket_repo_normalizes_naive_datetimes_to_utc():
         }
     )
 
-    assert normalized["_id"] == "123"
+    assert normalized["id"] == "123"
     assert normalized["created_at"].tzinfo is not None
     assert normalized["messages"][0]["created_at"].tzinfo is not None
 

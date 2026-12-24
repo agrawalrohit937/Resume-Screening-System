@@ -488,10 +488,10 @@ class TestSecurity:
 # ═══════════════════════════════════════════════════════════════════════════════
 class TestValidators:
     def test_valid_object_id(self):
-        from utils.validators import is_valid_object_id
-        assert is_valid_object_id("507f1f77bcf86cd799439011")
-        assert not is_valid_object_id("not-an-id")
-        assert not is_valid_object_id("")
+        from utils.validators import is_valid_document_id
+        assert is_valid_document_id("507f1f77bcf86cd799439011")
+        assert not is_valid_document_id("not-an-id")
+        assert not is_valid_document_id("")
 
     def test_github_username_validation(self):
         from utils.validators import is_valid_github_username
