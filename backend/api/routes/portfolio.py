@@ -217,29 +217,16 @@ async def enhance_portfolio_content(req: EnhanceRequest):
 
     enhanced = None
     try:
-        async def _call_groq_enhancer(key: Optional[str]) -> Optional[str]:
-            headers = {
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json"
-            }
-            payload = {
-                "model": "openai/gpt-oss-120b",
-                "messages": [
-
-                    {"role": "system", "content": "You are a professional software engineering portfolio copywriter."},
-                    {"role": "user", "content": prompt}
-                ],
-                "temperature": 0.4,
-                "max_tokens": 250
-            }
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                resp = await client.post("https://api.groq.com/openai/v1/chat/completions", json=payload, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    return data["choices"][0]["message"]["content"].strip()
-                return None
-
-        enhanced = await groq_key_pool.execute_async_with_fallback(_call_groq_enhancer)
+        enhanced = await groq_key_pool.chat_completion(
+            messages=[
+                {"role": "system", "content": "You are a professional software engineering portfolio copywriter."},
+                {"role": "user", "content": prompt},
+            ],
+            model="openai/gpt-oss-120b",
+            temperature=0.4,
+            max_tokens=250,
+            timeout=15.0,
+        )
     except Exception as err:
         logger.warning("Groq content enhancer fallback triggered", error=str(err))
 

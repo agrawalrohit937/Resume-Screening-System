@@ -22,14 +22,13 @@
  *     the rest of the onboarding flow (RoleConfigStep / GuidelinesStep /
  *     SystemCheckStep) instead of being a visually disconnected screen.
  */
-import React, { useState, useEffect, useRef, useCallback, memo } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import {Bot, LogOut, Volume2, VolumeX, AlertTriangle,
-  Mic, MicOff, ShieldCheck, Repeat, CheckCircle2, Loader2, RotateCcw, Trash2, ArrowRight, Edit3} from 'lucide-react'
+import { Bot, LogOut, AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
 
 import { useInterviewSession, SESSION_PHASE } from '../hooks/useInterviewSession'
-import { useSpeechToText, useTextToSpeech } from '../hooks/useSpeech'
+import { useSpeechToText, useTextToSpeech, useChunkedText } from '../hooks/useSpeech'
 import { useAdvancedDetection } from '../hooks/useAdvancedDetection'
 import { useFullscreenImmersive } from '../hooks/useFullscreenImmersive'
 import DetectionPanel from '../components/detection/DetectionPanel'
@@ -40,9 +39,14 @@ import CheatingWarningModal from '../components/detection/CheatingWarningModal'
 import RoleConfigStep from '../components/interview/onboarding/RoleConfigStep'
 import GuidelinesStep from '../components/interview/onboarding/GuidelinesStep'
 import SystemCheckStep from '../components/interview/onboarding/SystemCheckStep'
-
-const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
-const MAX_WARNINGS = 3
+import {
+  EndSessionModal,
+  ProctoringRightSidebar,
+  HorizontalQuestionBar,
+  CandidateVoiceStrip,
+  MAX_WARNINGS,
+  fmt,
+} from '../components/interview/LiveTerminalParts'
 
 const DIFF_CONFIG = {
   easy: { color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'Easy', time: 120 },
@@ -50,198 +54,9 @@ const DIFF_CONFIG = {
   hard: { color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-200', label: 'Hard', time: 240 },
 }
 
-// ── Animated AI avatar — visual "whose turn is it" indicator ──────────────
-function AvatarOrb({ speaking }) {
-  return (
-    <div className="relative h-full w-full flex flex-col items-center justify-center">
-      <motion.div
-        animate={speaking ? { scale: [1, 1.18, 1], opacity: [0.45, 0.15, 0.45] } : { scale: 1, opacity: 0.18 }}
-        transition={{ duration: 1.6, repeat: speaking ? Infinity : 0, ease: 'easeInOut' }}
-        className={`absolute h-36 w-36 rounded-full blur-2xl ${speaking ? 'bg-blue-600' : 'bg-slate-500'}`}
-      />
-      <div
-        className={`relative h-24 w-24 rounded-3xl flex items-center justify-center border-2 transition-all duration-500 ${
-          speaking
-            ? 'bg-blue-600 border-blue-400/60 shadow-[0_0_36px_rgba(37,99,235,0.35)]'
-            : 'bg-white/10 border-white/15'
-        }`}
-      >
-        <Bot className="h-10 w-10 text-white" strokeWidth={1.75} />
-      </div>
-      <div className="absolute bottom-6 flex items-end gap-[3px] h-6">
-        {Array.from({ length: 9 }).map((_, i) => (
-          <motion.span
-            key={i}
-            animate={speaking ? { height: [`${18 + (i % 4) * 10}%`, '100%', `${25 + (i % 3) * 14}%`] } : { height: '14%' }}
-            transition={{ duration: 0.5 + (i % 3) * 0.12, repeat: speaking ? Infinity : 0, repeatType: 'mirror', ease: 'easeInOut' }}
-            className={`w-[3px] rounded-full ${speaking ? 'bg-white/85' : 'bg-white/20'}`}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// ── Custom End Practice confirmation — replaces window.confirm() ─────────
-function EndPracticeModal({ open, onCancel, onConfirm }) {
-  return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[3000000000] flex items-center justify-center bg-blue-950/50 backdrop-blur-sm p-4"
-          onClick={onCancel}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.94, y: 12 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-blue-100"
-          >
-            <div className="h-12 w-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4">
-              <LogOut className="h-5 w-5" />
-            </div>
-            <h3 className="text-[18px] font-extrabold text-blue-950">End this practice session?</h3>
-            <p className="text-[13px] text-blue-900/55 font-medium mt-1.5 leading-relaxed">
-              You'll leave the interview room and return to the setup screen. Progress on the current question won't be saved.
-            </p>
-            <div className="flex items-center gap-3 mt-6">
-              <button onClick={onCancel} className="flex-1 h-11 rounded-xl border border-blue-200 text-blue-900/70 font-bold text-[13px] hover:bg-blue-50 transition-all">
-                Stay
-              </button>
-              <button onClick={onConfirm} className="flex-1 h-11 rounded-xl bg-rose-600 text-white font-bold text-[13px] hover:bg-rose-700 transition-all shadow-md shadow-rose-600/20">
-                End Practice
-              </button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
-}
-
-
-// ── Question grid sidebar ──────────────────────────────────────────────────
-const QuestionGridMatrixSidebar = React.memo(function QuestionGridMatrixSidebar({ currentQIdx, totalQ, phase, answers = [], config, cheatingData, maxWarnings = 3 }) {
-  const count = typeof totalQ === 'number' ? totalQ : 0
-  const doneCount = answers.filter((a) => a?.evaluation?.overall_score >= 50).length
-  const warningCount = cheatingData?.warning_count || 0
-  const warningPenalty = Math.round((warningCount / maxWarnings) * 100)
-  const cheatPct = Math.min(100, Math.max(warningPenalty, Math.round(((cheatingData?.score) || 0) * 100)))
-  const integrityScore = Math.max(0, 100 - cheatPct)
-
-  const cellClass = (i) => {
-    const isCurrent = phase === SESSION_PHASE.ACTIVE && i === currentQIdx
-    const hasAnswer = i < answers.length
-    const score = hasAnswer ? answers[i]?.evaluation?.overall_score : null
-    const needsReview = hasAnswer && (score === null || score < 50)
-    const isCompleted = hasAnswer && score !== null && score >= 50
-
-    if (isCurrent) return 'bg-blue-600 border-transparent text-white shadow-xs'
-    if (isCompleted) return 'bg-emerald-50 border-emerald-200 text-blue-950'
-    if (needsReview) return 'bg-rose-50 border-rose-200 text-blue-950'
-    return 'bg-white border-blue-100 text-blue-300'
-  }
-
-  return (
-    <div className="w-[230px] shrink-0 h-full bg-white border-r border-blue-100 p-4 flex flex-col justify-between overflow-hidden">
-      <div className="flex flex-col gap-3.5 min-h-0">
-        <div>
-          <div className="flex items-baseline justify-between mb-2">
-            <span className="text-[10.5px] font-extrabold text-blue-900/45 uppercase tracking-wider">Question Map</span>
-            <span className="text-[11px] font-mono font-bold text-blue-700 tabular-nums">{doneCount}/{count}</span>
-          </div>
-          <div className="h-[5px] rounded-full bg-blue-50 overflow-hidden">
-            <motion.div
-              animate={{ width: `${count ? (doneCount / count) * 100 : 0}%` }}
-              transition={{ duration: 0.5, ease: 'easeOut' }}
-              className="h-full rounded-full bg-blue-600"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-4 gap-2 p-1.5 rounded-2xl border border-blue-50 bg-slate-50/50 content-start max-h-[160px] overflow-y-auto">
-          {Array.from({ length: count }).map((_, i) => (
-            <div key={i} title={`Question ${i + 1}`} className={`aspect-square rounded-xl border flex items-center justify-center text-[12px] font-mono font-extrabold transition-all ${cellClass(i)}`}>
-              {i + 1}
-            </div>
-          ))}
-        </div>
-
-        <div className="flex flex-col gap-1.5 pt-1">
-          {[['bg-emerald-400', 'Completed'], ['bg-[#2E9BDA]', 'Current'], ['bg-rose-400', 'Needs review']].map(([c, label]) => (
-            <div key={label} className="flex items-center gap-2">
-              <span className={`h-2 w-2 rounded-full ${c}`} />
-              <span className="text-[11px] font-semibold text-blue-900/45">{label}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Session Details & Security Safeguards in Left Sidebar */}
-      <div className="flex flex-col gap-3 pt-3 border-t border-blue-50">
-        <div className="p-3 rounded-2xl bg-slate-50/90 border border-blue-100/70">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-900/50">Integrity Score</span>
-            <span className={`text-[12px] font-mono font-black ${cheatPct > 60 ? 'text-rose-600' : cheatPct > 30 ? 'text-amber-600' : 'text-emerald-600'}`}>
-              {integrityScore}%
-            </span>
-          </div>
-          <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden mb-2.5">
-            <motion.div
-              animate={{ width: `${integrityScore}%` }}
-              transition={{ duration: 0.5 }}
-              className={`h-full rounded-full ${cheatPct > 60 ? 'bg-rose-500' : cheatPct > 30 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-            />
-          </div>
-
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-900/50">Session Warnings</span>
-            <span className={`text-[11px] font-mono font-bold ${warningCount === 0 ? 'text-emerald-600' : warningCount === 1 ? 'text-amber-600' : 'text-rose-600'}`}>
-              {warningCount}/{maxWarnings}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {Array.from({ length: maxWarnings }).map((_, i) => (
-              <span
-                key={i}
-                className={`h-2 flex-1 rounded-full transition-all duration-300 ${
-                  i < warningCount ? 'bg-rose-500 shadow-sm shadow-rose-500/40' : 'bg-slate-200'
-                }`}
-              />
-            ))}
-          </div>
-          <p className="text-[9.5px] text-blue-900/40 font-semibold mt-1.5 text-center">
-            {maxWarnings - warningCount > 0 ? `${maxWarnings - warningCount} warnings remaining` : 'Integrity limit reached'}
-          </p>
-        </div>
-
-        <div className="p-2.5 rounded-xl bg-blue-50/40 border border-blue-100/50 text-[10.5px] text-blue-900/60 flex flex-col gap-1 font-medium">
-          <div className="flex items-center gap-1.5 text-blue-900/80 font-bold mb-0.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#2E9BDA]" /> Exam Security HUD
-          </div>
-          <div className="flex items-center justify-between">
-            <span>Fullscreen:</span>
-            <span className="text-emerald-600 font-semibold">Locked</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span>Camera Feed:</span>
-            <span className="text-emerald-600 font-semibold">Monitored</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span>Speech AI:</span>
-            <span className="text-emerald-600 font-semibold">Active</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-})
-
-// ── Pure Voice-First Answer Workspace (Internshala AI Style) ──────────────
-const AnswerInput = React.memo(function AnswerInput({
+// ── In-Tile Candidate Voice Overlay (rendered inside Candidate Camera tile) ─
+const CandidateVoiceOverlay = React.memo(function CandidateVoiceOverlay({
   value,
-  onChange,
   onSubmit,
   loading,
   questionTimer,
@@ -251,292 +66,50 @@ const AnswerInput = React.memo(function AnswerInput({
 }) {
   const timeLimit = diffCfg?.time || 180
   const remaining = Math.max(0, timeLimit - questionTimer)
-  const pct = Math.min(100, (questionTimer / timeLimit) * 100)
-  const urgent = questionTimer > timeLimit * 0.8
-  const timerColor = urgent ? 'text-rose-600' : questionTimer > timeLimit * 0.6 ? 'text-amber-600' : 'text-[#1d6fa5]'
-  const barColor = urgent ? 'bg-rose-500' : questionTimer > timeLimit * 0.6 ? 'bg-amber-500' : 'bg-[#2E9BDA]'
-
   const isRecording = Boolean(sttHook?.listening)
-
-  // Real-time streaming transcription: committed text + live interim words (50ms response)
   const interim = sttHook?.interimTranscript || ''
-  const fullText = (value ? value + (interim ? ' ' + interim : '') : interim).trim()
-  const trimmed = fullText
-  const hasContent = Boolean(trimmed.length >= 3)
-  const wordCount = trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0
-  const charCount = trimmed.length
+  const fullSpoken = (value ? value + (interim ? ' ' + interim : '') : interim).trim()
 
-  const handleClear = useCallback(() => {
-    onChange('')
-    sttHook?.resetTranscript?.()
-  }, [onChange, sttHook])
+  const silenceTimerRef = useRef(null)
+  const autoSubmittingRef = useRef(false)
 
-  const handleSubmit = useCallback(() => {
-    onSubmit({
-      answerText: fullText || value,
-      answerSource: 'spoken',
-    })
-  }, [fullText, value, onSubmit])
+  useEffect(() => {
+    clearTimeout(silenceTimerRef.current)
+    if (isSpeaking || loading || !isRecording) return
+    if (!fullSpoken) return
+
+    if (fullSpoken.length >= 5) {
+      silenceTimerRef.current = setTimeout(() => {
+        if (autoSubmittingRef.current) return
+        autoSubmittingRef.current = true
+        onSubmit({ answerText: fullSpoken, answerSource: 'spoken' })
+      }, 2400)
+    }
+    return () => clearTimeout(silenceTimerRef.current)
+  }, [fullSpoken, isSpeaking, loading, isRecording])
+
+  useEffect(() => {
+    if (!loading) autoSubmittingRef.current = false
+  }, [loading])
+
+  const statusLabel = loading
+    ? 'Evaluating response...'
+    : isSpeaking
+    ? 'Vedant is speaking...'
+    : isRecording
+    ? 'Listening'
+    : 'Connecting mic...'
 
   return (
-    <div className="bg-white rounded-3xl border border-blue-100 flex flex-col flex-1 min-h-0 overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-      {/* Top progress bar */}
-      <div className="h-[3px] bg-blue-50 w-full">
-        <motion.div
-          animate={{ width: `${Math.max(0, 100 - pct)}%` }}
-          transition={{ duration: 1, ease: 'linear' }}
-          className={`h-full ${barColor}`}
-        />
-      </div>
-
-      {/* Header */}
-      <div className="px-6 py-3.5 flex items-center justify-between border-b border-blue-50/80">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="flex h-2 w-2 relative">
-              {isRecording && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-violet-400 opacity-75" />
-              )}
-              <span className={`relative inline-flex rounded-full h-2 w-2 ${isRecording ? 'bg-violet-600' : 'bg-[#2E9BDA]'}`} />
-            </span>
-            <span className="text-[13.5px] font-extrabold text-blue-950">Spoken Response</span>
-          </div>
-          <span className="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-100/70 text-[10.5px] font-bold text-[#1d6fa5]">
-            🎙️ Voice AI
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 bg-blue-50/60 border border-blue-100/80 rounded-full px-3 py-1">
-            <span className="text-[12px]">⏱</span>
-            <span className={`font-mono text-[13px] font-bold tabular-nums ${timerColor}`}>
-              {fmt(remaining)}
-            </span>
-            <span className="text-[11px] text-blue-900/40 font-semibold">/ {fmt(timeLimit)}</span>
-          </div>
-          <span className="text-[11.5px] text-blue-900/45 font-semibold tabular-nums">
-            {wordCount} words • {charCount} chars
-          </span>
-        </div>
-      </div>
-
-      {/* Main Center Stage — 100% Dedicated to Spoken Assessment */}
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5 relative overflow-hidden">
-        <div className="w-full max-w-lg flex flex-col items-center justify-center my-auto">
-          {/* Center Glowing Mic Button & Concentric Ripple Waves */}
-          <div className="relative flex items-center justify-center h-40 w-40 mb-3">
-            <AnimatePresence>
-              {isRecording && (
-                <>
-                  <motion.div
-                    key="wave-1"
-                    initial={{ scale: 0.9, opacity: 0.7 }}
-                    animate={{ scale: [1, 1.45, 1.7], opacity: [0.6, 0.25, 0] }}
-                    transition={{ duration: 2, repeat: Infinity, ease: 'easeOut' }}
-                    className="absolute inset-0 rounded-full bg-rose-500/20 blur-sm pointer-events-none"
-                  />
-                  <motion.div
-                    key="wave-2"
-                    initial={{ scale: 0.9, opacity: 0.7 }}
-                    animate={{ scale: [1, 1.3, 1.5], opacity: [0.5, 0.2, 0] }}
-                    transition={{ duration: 2, repeat: Infinity, delay: 0.6, ease: 'easeOut' }}
-                    className="absolute inset-0 rounded-full bg-rose-500/15 blur-xs pointer-events-none"
-                  />
-                </>
-              )}
-            </AnimatePresence>
-
-            {/* Ambient Circular Halo */}
-            <div
-              className={`absolute w-32 h-32 rounded-full blur-xl transition-all duration-500 ${
-                isRecording ? 'bg-rose-400/25' : 'bg-slate-200/50'
-              }`}
-            />
-
-            {/* Interactive Center Mic Button */}
-            <motion.button
-              type="button"
-              whileHover={{ scale: isSpeaking ? 1 : 1.05 }}
-              whileTap={{ scale: isSpeaking ? 1 : 0.95 }}
-              disabled={isSpeaking || loading}
-              onClick={sttHook?.toggleListening}
-              className={`relative z-10 w-24 h-24 rounded-full flex flex-col items-center justify-center transition-all duration-300 shadow-lg ${
-                isRecording
-                  ? 'bg-rose-600 text-white shadow-rose-500/30 ring-4 ring-rose-200 animate-pulse'
-                  : 'bg-white border-2 border-slate-200 text-blue-600 shadow-xs hover:border-blue-400 hover:shadow-md'
-              } disabled:opacity-40 disabled:cursor-not-allowed`}
-            >
-              <Mic className={`h-9 w-9 transition-transform duration-300 ${isRecording ? 'scale-110' : ''}`} />
-            </motion.button>
-          </div>
-
-          {/* Dynamic Sound Waveform Bars when recording */}
-          {isRecording ? (
-            <div className="flex items-center gap-1.5 h-6 mb-3">
-              {[12, 22, 16, 28, 14, 26, 18, 24, 15].map((h, i) => (
-                <motion.span
-                  key={i}
-                  animate={{
-                    height: [`${h * 0.4}px`, `${h}px`, `${h * 0.3}px`],
-                  }}
-                  transition={{
-                    repeat: Infinity,
-                    duration: 0.6 + (i % 3) * 0.15,
-                    ease: 'easeInOut',
-                  }}
-                  className="w-[3px] rounded-full bg-rose-500"
-                />
-              ))}
-            </div>
-          ) : (
-            <p className="text-[13.5px] font-bold text-blue-950 mb-3 tracking-tight">
-              {isSpeaking ? 'Interviewer is speaking...' : 'Click microphone to speak your answer'}
-            </p>
-          )}
-
-          {/* Live Streaming Spoken Preview Card — Instant 0ms Word Streaming */}
-          <div className="w-full rounded-2xl bg-slate-50/90 border border-blue-100/70 p-4 max-h-[130px] overflow-y-auto text-center shadow-inner">
-            {trimmed ? (
-              <p className="text-[13.5px] text-blue-950 font-medium leading-relaxed italic">
-                "{value ? <span>{value} </span> : null}
-                {interim ? (
-                  <span className="text-violet-600 font-semibold underline decoration-violet-300">
-                    {interim}
-                  </span>
-                ) : null}"
-              </p>
-            ) : isRecording ? (
-              <p className="text-[12.5px] text-violet-600 font-semibold animate-pulse">
-                Listening... start speaking your answer clearly
-              </p>
-            ) : (
-              <p className="text-[12px] text-blue-900/40 font-medium">
-                Tap the microphone button above to start answering verbally. Words stream in real time.
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Action Bar */}
-      <div className="px-6 py-3.5 border-t border-blue-50/90 bg-slate-50/70 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          {sttHook?.supported && (
-            <button
-              type="button"
-              disabled={isSpeaking}
-              onClick={sttHook.toggleListening}
-              className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-xl text-[12px] font-bold border transition-all ${
-                isRecording
-                  ? 'border-rose-300 bg-rose-50 text-rose-600 shadow-xs'
-                  : 'border-blue-200 bg-white text-blue-900/70 hover:border-blue-300 hover:bg-blue-50/50'
-              } disabled:opacity-40 disabled:cursor-not-allowed`}
-            >
-              <RotateCcw className="h-3.5 w-3.5" /> {isRecording ? 'Stop Recording' : 'Speak Again'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleClear}
-            disabled={!trimmed}
-            className="h-9 px-3.5 rounded-xl border border-blue-200 bg-white text-blue-900/50 text-[12px] font-bold hover:border-blue-300 hover:text-rose-600 disabled:opacity-40 transition-all inline-flex items-center gap-1.5"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> Clear Answer
-          </button>
-        </div>
-
-        {/* Submit Spoken Answer Button */}
-        <motion.button
-          whileHover={{ scale: hasContent && !isSpeaking && !loading ? 1.02 : 1 }}
-          whileTap={{ scale: hasContent && !isSpeaking && !loading ? 0.98 : 1 }}
-          onClick={handleSubmit}
-          disabled={loading || !hasContent || isSpeaking}
-          className="h-10 px-6 rounded-xl font-bold text-[13px] text-white bg-blue-600 hover:bg-blue-700 shadow-xs hover:shadow-sm disabled:opacity-40 disabled:shadow-none transition-all inline-flex items-center gap-2 cursor-pointer"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" /> Scoring...
-            </>
-          ) : (
-            <>
-              Finish Answer <ArrowRight className="h-4 w-4" />
-            </>
-          )}
-        </motion.button>
-      </div>
-    </div>
+    <CandidateVoiceStrip
+      isRecording={isRecording}
+      statusLabel={statusLabel}
+      remaining={remaining}
+      value={value}
+      interim={interim}
+    />
   )
 })
-
-// ── Rubric feedback panel ──────────────────────────────────────────────────
-function FeedbackPanel({ eval: ev, question, questionNum, isLast, onNext, loading }) {
-  const score = ev?.overall_score || 0
-  const scoreColor = score >= 70 ? 'text-emerald-600' : score >= 50 ? 'text-[#1d6fa5]' : 'text-rose-600'
-
-  return (
-    <div className="bg-white rounded-3xl border border-blue-100 flex flex-col h-full overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-      <div className="px-6 py-5 bg-slate-50/60 border-b border-blue-50 flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <span className="text-[10.5px] font-extrabold text-blue-900/40 uppercase tracking-wider">Result · Question {questionNum}</span>
-          <p className="text-[15px] font-bold text-blue-950 mt-1 leading-snug">
-            {question?.text?.slice(0, 100)}{question?.text?.length > 100 ? '…' : ''}
-          </p>
-        </div>
-        <div className="text-right shrink-0">
-          <p className={`text-[30px] font-black tabular-nums leading-none ${scoreColor}`}>{Math.round(score)}%</p>
-          <span className="text-[11px] text-blue-900/40 font-bold">Rubric Match</span>
-        </div>
-      </div>
-
-      <div className="p-6 flex flex-col gap-4 flex-1 overflow-y-auto">
-        <div className="grid grid-cols-4 gap-3">
-          {[['Relevance', ev?.relevance_score], ['Clarity', ev?.clarity_score], ['Confidence', ev?.confidence_score], ['Technical', ev?.technical_score]].map(([label, val]) => (
-            <div key={label} className="rounded-xl border border-blue-100 bg-slate-50/60 text-center py-3">
-              <p className="text-[17px] font-extrabold text-blue-950 tabular-nums">{Math.round(val || 0)}%</p>
-              <p className="text-[11px] text-blue-900/45 font-bold mt-0.5">{label}</p>
-            </div>
-          ))}
-        </div>
-
-        {ev?.feedback && (
-          <div className="rounded-2xl border border-blue-100 bg-slate-50/60 p-4">
-            <p className="text-[11px] font-extrabold text-blue-950 uppercase tracking-wider mb-1.5">Feedback</p>
-            <p className="text-[13.5px] text-blue-900/65 leading-relaxed font-medium">{ev.feedback}</p>
-          </div>
-        )}
-
-        {ev?.ideal_answer_summary && (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
-            <p className="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider mb-1.5">Expected Concepts</p>
-            <p className="text-[13.5px] text-emerald-800/80 leading-relaxed font-medium">{ev.ideal_answer_summary}</p>
-          </div>
-        )}
-      </div>
-
-      <div className="px-6 py-4 border-t border-blue-50 bg-slate-50/60 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2 text-blue-900/60">
-          <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-          <span className="text-[12.5px] font-semibold">Answer evaluated & recorded securely</span>
-        </div>
-        <motion.button
-          whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}
-          onClick={onNext} disabled={loading}
-          className="h-11 px-7 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[13px] shadow-xs hover:shadow-sm disabled:opacity-60 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin text-white" />
-              {isLast ? 'Synthesizing Full Performance Report...' : 'Loading Next Question...'}
-            </>
-          ) : (
-            isLast ? 'View Full Report →' : 'Next Question →'
-          )}
-        </motion.button>
-      </div>
-    </div>
-  )
-}
 
 // ══════════════════════════════════════════════════════════════════════════
 export default function LiveInterviewV2() {
@@ -545,9 +118,6 @@ export default function LiveInterviewV2() {
 
   const session = useInterviewSession()
   const [briefStep, setBriefStep] = useState('guidelines')
-
-  // Screen width helper for mobile responsive UI adaptations
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
 
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
@@ -559,7 +129,6 @@ export default function LiveInterviewV2() {
   const [currentWarning, setCurrentWarning] = useState(null)
   const warningTimerRef = useRef(null)
   const [showEndConfirm, setShowEndConfirm] = useState(false)
-  const [voiceEnabled, setVoiceEnabled] = useState(true)
   const spokenForQRef = useRef(-1)
 
   const handleCheatingEvent = useCallback((event) => {
@@ -580,15 +149,15 @@ export default function LiveInterviewV2() {
 
   // Real speech synthesis for the AI interviewer's questions.
   const tts = useTextToSpeech({ rate: 0.95, pitch: 1 })
-  // Control the video playback based on whether TTS is speaking
+  // Play avatar video while Vedant is speaking; pause at calm listening pose (00:00) when done
   useEffect(() => {
-    if (avatarVideoRef.current) {
-      if (tts.speaking) {
-        avatarVideoRef.current.play().catch(() => {});
-      } else {
-        avatarVideoRef.current.pause();
-        avatarVideoRef.current.currentTime = 0; 
-      }
+    const vid = avatarVideoRef.current
+    if (!vid) return
+    if (tts.speaking) {
+      vid.play().catch(() => {})
+    } else {
+      vid.pause()
+      vid.currentTime = 0
     }
   }, [tts.speaking]);
 
@@ -795,16 +364,59 @@ export default function LiveInterviewV2() {
 
   // The AI only starts speaking once the question card has visibly finished
   // sliding/animating in — never simultaneously with the transition.
+  const spokenFollowUpRef = useRef('')
+  const wasSpeakingRef = useRef(false)
+
   const handleQuestionRevealed = useCallback(() => {
-    if (!voiceEnabled || !tts.supported) return
     if (session.phase !== SESSION_PHASE.ACTIVE || !session.currentQ) return
+    if (session.activeFollowUp) return
     if (spokenForQRef.current === session.currentQIdx) return
     spokenForQRef.current = session.currentQIdx
-    tts.speak(session.currentQ.text)
-  }, [voiceEnabled, session.phase, session.currentQ, session.currentQIdx, tts])
+    if (tts.supported) {
+      tts.speak(session.currentQ.text)
+    } else if (stt.supported && !stt.listening) {
+      setTimeout(() => stt.startListening?.(), 250)
+    }
+  }, [session.phase, session.currentQ, session.currentQIdx, session.activeFollowUp, tts, stt])
+
+  // Speak follow-up question immediately when AI asks one
+  useEffect(() => {
+    if (session.phase !== SESSION_PHASE.ACTIVE || !session.activeFollowUp) {
+      spokenFollowUpRef.current = ''
+      return
+    }
+    if (spokenFollowUpRef.current === session.activeFollowUp) return
+    spokenFollowUpRef.current = session.activeFollowUp
+    if (tts.supported) {
+      tts.speak(session.activeFollowUp)
+    } else if (stt.supported && !stt.listening) {
+      setTimeout(() => stt.startListening?.(), 250)
+    }
+  }, [session.phase, session.activeFollowUp, tts, stt])
+
+  // Always keep microphone active during YOUR TURN (even if browser blocked autoplay TTS)
+  useEffect(() => {
+    if (session.phase !== SESSION_PHASE.ACTIVE) {
+      wasSpeakingRef.current = false
+      return
+    }
+    if (tts.speaking) {
+      wasSpeakingRef.current = true
+      if (stt.listening) stt.stopListening?.()
+      return
+    }
+    // AI is not speaking -> ensure mic is listening automatically
+    if (stt.supported && !stt.listening) {
+      const delay = wasSpeakingRef.current ? 180 : 650
+      wasSpeakingRef.current = false
+      const t = setTimeout(() => stt.startListening?.(), delay)
+      return () => clearTimeout(t)
+    }
+  }, [tts.speaking, session.phase, stt.supported, stt.listening])
 
   const repeatQuestion = () => {
-    if (session.currentQ) tts.speak(session.currentQ.text)
+    const textToSpeak = session.activeFollowUp || session.currentQ?.text
+    if (textToSpeak) tts.speak(textToSpeak)
   }
 
   // Intercept Browser Back button / touchpad back swipe / beforeunload during active interview
@@ -848,6 +460,14 @@ export default function LiveInterviewV2() {
   }
 
   const diffCfg = DIFF_CONFIG[session.config?.difficulty] || DIFF_CONFIG.medium
+  const q = session.currentQ
+  const aiSpeaking = tts.speaking
+  const activeQuestionText = session.activeFollowUp || q?.text || ''
+  const { visibleText: streamedQuestionText, streaming: isStreamingQ } = useChunkedText(
+    session.phase === SESSION_PHASE.ACTIVE ? activeQuestionText : '',
+    1,
+    85
+  )
 
   if (session.phase === SESSION_PHASE.SETUP) {
     return <RoleConfigStep onContinue={session.createSession} loading={session.loading} navState={navState} />
@@ -860,7 +480,7 @@ export default function LiveInterviewV2() {
     return (
       <SystemCheckStep
         videoRef={videoRef} canvasRef={canvasRef} cameraReady={cameraReady} cameraError={cameraError}
-        startCamera={startCamera} detectionStatus={detectionStatus} fsGate={fsGate}
+        startCamera={startCamera} detectionStatus={detectionStatus}
         onPrepareAi={() => setLoadModels(true)}
         onBack={() => setBriefStep('guidelines')} onComplete={handleStartFromSystemCheck}
       />
@@ -934,7 +554,7 @@ export default function LiveInterviewV2() {
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  AI Interviewer Alex
+                  AI Interviewer Vedant
                 </span>
                 <span className="text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                   READY
@@ -986,13 +606,10 @@ export default function LiveInterviewV2() {
     )
   }
 
-  const q = session.currentQ
-  const aiSpeaking = tts.speaking
-
   return (
     <ImmersiveShell active={fsGate.immersive}>
       <div className="fixed inset-0 z-[999999] w-screen h-screen bg-[#F5F7FB] flex flex-col overflow-hidden">
-        <EndPracticeModal open={showEndConfirm} onCancel={() => setShowEndConfirm(false)} onConfirm={confirmEndPractice} />
+        <EndSessionModal open={showEndConfirm} onCancel={() => setShowEndConfirm(false)} onConfirm={confirmEndPractice} />
         <CheatingWarningModal
           event={currentWarning}
           warningCount={session.cheatingData?.warning_count || 0}
@@ -1011,22 +628,16 @@ export default function LiveInterviewV2() {
             />
             <div className="h-5 w-[1px] bg-blue-100 mx-0.5" />
             <div>
-              <p className="text-[14px] font-extrabold text-blue-950 leading-tight">
-                Career<span className="text-[#1d6fa5]">Shala</span> Live Interview
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-[14px] font-extrabold text-blue-950 leading-tight">
+                  Career<span className="text-[#1d6fa5]">Shala</span> Live Interview
+                </p>
+              </div>
               <p className="text-[11.5px] text-blue-900/45 font-semibold">{session.config?.job_title || 'Technical Assessment'}</p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              onClick={() => setVoiceEnabled((v) => { if (v) tts.stop(); return !v })}
-              title={voiceEnabled ? 'Mute AI voice' : 'Enable AI voice'}
-              className={`h-9 w-9 rounded-xl flex items-center justify-center border transition-all ${voiceEnabled ? 'border-blue-200 text-blue-900/60 hover:border-blue-300' : 'border-amber-300 bg-amber-50 text-amber-600'}`}
-            >
-              {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            </button>
-
             <div className="flex items-center gap-2 bg-slate-50 border border-blue-100 rounded-full px-3.5 py-1.5">
               <span className={`h-2 w-2 rounded-full ${aiSpeaking ? 'bg-violet-500' : 'bg-emerald-500'}`} />
               <span className="font-mono text-[12.5px] font-bold text-blue-900/70 tabular-nums">{fmt(session.timeElapsed)}</span>
@@ -1041,196 +652,167 @@ export default function LiveInterviewV2() {
           </div>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 flex overflow-hidden">
-          <QuestionGridMatrixSidebar currentQIdx={session.currentQIdx} totalQ={session.totalQ} phase={session.phase} answers={session.answers} config={session.config} cheatingData={session.cheatingData} maxWarnings={MAX_WARNINGS} />
+        {/* Body: Large Dual-Video Stage + Right Proctoring Sidebar */}
+        <div className="flex-1 flex overflow-hidden min-h-0">
+          <div className="flex-1 flex flex-col gap-3 p-4 overflow-hidden min-h-0">
+            {/* Large 50/50 Dual-Video Stage: Alex (AI with Question Captions) + Candidate Camera (with Voice & Mic) */}
+            <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Left Video Tile: Alex — AI Interviewer + Animated Eye-Level Question Overlay */}
+              <div
+                className="relative rounded-2xl overflow-hidden w-full h-full min-h-[300px] border-2 transition-all duration-500 bg-slate-950 shadow-sm"
+                style={{
+                  borderColor: aiSpeaking ? 'rgba(139,92,246,0.75)' : 'rgba(46,155,218,0.3)',
+                  boxShadow: aiSpeaking
+                    ? '0 0 0 4px rgba(139,92,246,0.16), 0 18px 36px -14px rgba(139,92,246,0.45)'
+                    : '0 8px 24px -16px rgba(15,23,42,0.2)',
+                }}
+              >
+                <video
+                  ref={avatarVideoRef}
+                  preload="auto"
+                  loop
+                  muted={true}
+                  playsInline
+                  crossOrigin="anonymous"
+                  onCanPlay={() => {
+                    if (tts.speaking && avatarVideoRef.current?.paused) {
+                      avatarVideoRef.current.play().catch(() => {})
+                    }
+                  }}
+                  onError={(e) => console.warn('[LiveInterview] Avatar video load error:', e)}
+                  className="absolute inset-0 w-full h-full object-cover object-[50%_65%] z-0"
+                >
+                  <source src="/interviewer-avatar.mp4" type="video/mp4" />
+                </video>
 
-          <div className="flex-1 grid gap-5 p-5 overflow-hidden" style={{ gridTemplateColumns: '1fr 350px' }}>
-            <div className="flex flex-col gap-4 min-h-0 h-full">
-              <AnimatePresence mode="wait">
-                {session.phase === SESSION_PHASE.EVALUATING && (
-                  <motion.div
-                    key="evaluating"
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -12 }}
-                    transition={{ duration: 0.3 }}
-                    className="flex-1 flex flex-col justify-center items-center bg-white rounded-3xl border border-blue-100 p-8 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-6 min-h-[420px]"
-                  >
-                    <div className="relative w-16 h-16 rounded-3xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-2xs">
-                      <Bot className="w-8 h-8 text-blue-600" />
-                      <div className="absolute inset-0 rounded-3xl border-2 border-blue-400 animate-ping opacity-35" />
-                    </div>
+                {/* Subtle top/bottom vignette for crisp caption legibility */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/50 z-10" />
 
-                    <div className="space-y-2 max-w-md">
-                      <h3 className="text-[20px] font-black text-blue-950 tracking-tight">
-                        Evaluating Your Response...
-                      </h3>
-                      <p className="text-[13px] text-blue-900/55 font-medium leading-relaxed">
-                        AI interviewer is analyzing your answer across technical depth, correctness, and problem-solving clarity.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold bg-blue-50 text-blue-700 border border-blue-100">
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse" />
-                        Scoring Technical Depth
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        Analyzing Clarity
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-slate-500 animate-pulse" />
-                        Generating Rubric Feedback
-                      </span>
-                    </div>
-
-                    <div className="w-48 h-1.5 bg-slate-100 rounded-full overflow-hidden mt-3">
-                      <motion.div
-                        animate={{ x: ['-100%', '100%'] }}
-                        transition={{ repeat: Infinity, duration: 1.2, ease: 'easeInOut' }}
-                        className="w-1/2 h-full bg-blue-600 rounded-full"
-                      />
-                    </div>
-                  </motion.div>
-                )}
-
-                {session.phase === SESSION_PHASE.ACTIVE && q && (
-                  <motion.div
-                    key={`q-${session.currentQIdx}`}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                    onAnimationComplete={handleQuestionRevealed}
-                    className="flex flex-col gap-4 flex-1 min-h-0"
-                  >
-                    <div className="bg-white rounded-3xl border border-blue-100 p-5 shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
-                        {/* Alex — AI Interviewer Avatar Video (Internshala AI Style) */}
-                        <div
-                          className="relative rounded-2xl overflow-hidden shrink-0 w-full sm:w-[220px] aspect-[4/3] border transition-all duration-500 bg-slate-950 shadow-sm"
-                          style={{
-                            borderColor: aiSpeaking ? 'rgba(139,92,246,0.5)' : 'rgba(46,155,218,0.3)',
-                            boxShadow: aiSpeaking ? '0 0 0 3px rgba(139,92,246,0.18), 0 12px 24px -10px rgba(139,92,246,0.45)' : 'none',
-                          }}
-                        >
-                          <video
-                            ref={avatarVideoRef}
-                            autoPlay
-                            loop
-                            muted={true}
-                            playsInline
-                            crossOrigin="anonymous"
-                            onError={(e) => console.warn('[LiveInterview] Avatar video load error:', e)}
-                            className="absolute inset-0 w-full h-full object-cover z-0"
-                          >
-                            <source src="/interviewer-avatar.mp4" type="video/mp4" />
-                          </video>
-
-                          <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 bg-black/50 backdrop-blur-sm rounded-full px-2 py-0.5">
-                            <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-                            <span className="text-white text-[9px] font-extrabold tracking-wide">LIVE</span>
-                          </div>
-
-                          <div className={`absolute top-2 right-2 z-20 rounded-full px-2 py-0.5 text-[9.5px] font-bold text-white shadow-sm ${aiSpeaking ? 'bg-violet-600' : 'bg-[#2E9BDA]'}`}>
-                            {aiSpeaking ? "AI'S TURN" : 'YOUR TURN'}
-                          </div>
-
-                          <div className="absolute bottom-2 left-2 right-2 z-20 bg-black/45 backdrop-blur-sm rounded-xl px-2.5 py-1.5 border border-white/10 flex items-center justify-between">
-                            <div className="min-w-0">
-                              <p className="text-[11px] font-bold text-white leading-tight truncate">Alex</p>
-                              <p className="text-[9.5px] text-slate-300 font-medium">AI Interviewer</p>
-                            </div>
-                            {aiSpeaking && (
-                              <div className="flex items-center gap-0.5">
-                                <span className="w-1 h-3 rounded-full bg-violet-400 animate-pulse" />
-                                <span className="w-1 h-4 rounded-full bg-violet-300 animate-pulse delay-75" />
-                                <span className="w-1 h-2 rounded-full bg-violet-400 animate-pulse delay-150" />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Question Details */}
-                        <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5 self-stretch">
-                          <div>
-                            <div className="flex items-center gap-2 mb-2">
-                              <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${diffCfg.color} ${diffCfg.bg} ${diffCfg.border}`}>
-                                {diffCfg.label.toUpperCase()}
-                              </span>
-                              <span className="text-[10.5px] font-bold text-blue-900/40">{(q.category || 'TECHNICAL').toUpperCase()}</span>
-                              <span className="ml-auto font-mono text-[11px] text-blue-900/40 font-bold">Q{session.currentQIdx + 1} / {session.totalQ}</span>
-                            </div>
-                            <h1 className="text-[16.5px] sm:text-[17.5px] font-bold text-blue-950 leading-relaxed">{q.text}</h1>
-                          </div>
-
-                          <div className="flex items-center gap-3 pt-2.5 mt-2 border-t border-blue-50/80">
-                            {tts.supported && (
-                              <button
-                                onClick={repeatQuestion}
-                                title="Replay question"
-                                className="h-8 px-3 rounded-xl border border-blue-200 text-[#1d6fa5] hover:bg-blue-50/70 font-semibold text-[11.5px] flex items-center gap-1.5 transition-all"
-                              >
-                                <Repeat className="h-3.5 w-3.5" /> Replay Question Audio
-                              </button>
-                            )}
-                            {aiSpeaking && (
-                              <span className="text-[11px] font-semibold text-violet-600 flex items-center gap-1.5">
-                                <span className="h-1.5 w-1.5 rounded-full bg-violet-500 animate-ping" />
-                                Speaking question...
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <AnswerInput
-                      value={answerText} onChange={setAnswerText} onSubmit={handleSubmitAnswer}
-                      loading={session.phase === SESSION_PHASE.EVALUATING} questionTimer={session.questionTimer}
-                      diffCfg={diffCfg} sttHook={stt} isSpeaking={aiSpeaking}
-                    />
-                  </motion.div>
-                )}
-
-                {session.phase === SESSION_PHASE.FEEDBACK && session.currentEval && (
-                  <motion.div key="feedback" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex-1 min-h-0">
-                    <FeedbackPanel
-                      eval={session.currentEval} question={q} questionNum={session.currentQIdx + 1}
-                      isLast={session.isLastQ} onNext={session.nextQuestion} loading={session.loading}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Right rail: Candidate Proctoring Station ONLY (Camera at the very top, zero scroll lag) */}
-            <div className="flex flex-col gap-3 h-full min-h-0 overflow-hidden">
-              <div className="bg-white rounded-3xl border border-blue-100 p-3.5 flex flex-col gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] h-full overflow-hidden">
-                <div className="flex items-center justify-between border-b border-blue-50 pb-2.5 shrink-0">
-                  <span className="text-[11px] font-extrabold text-blue-900/50 uppercase tracking-wider inline-flex items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#2E9BDA]" /> Candidate Camera & Proctoring
-                  </span>
-                  <span className="font-mono text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> LIVE
-                  </span>
+                <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-black/55 backdrop-blur-sm rounded-full px-2.5 py-1 border border-white/10">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  <span className="text-white text-[10px] font-extrabold tracking-wide">AI · LIVE</span>
                 </div>
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  <DetectionPanel
-                    detectionStatus={detectionStatus}
-                    videoRef={videoRef}
-                    canvasRef={canvasRef}
-                    warningCount={session.cheatingData.warning_count}
-                    maxWarnings={MAX_WARNINGS}
-                    cheatingScore={session.cheatingData.score}
-                    hideIntegrity={true}
-                  />
+
+                <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+                  {q && (
+                    <span className="rounded-full px-2.5 py-1 text-[10px] font-mono font-bold text-white bg-black/55 backdrop-blur-sm border border-white/10">
+                      Q{session.currentQIdx + 1} / {session.totalQ}
+                    </span>
+                  )}
+                  <motion.div
+                    animate={aiSpeaking ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+                    transition={{ duration: 1.4, repeat: aiSpeaking ? Infinity : 0 }}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold text-white shadow-sm ${aiSpeaking ? 'bg-violet-600' : 'bg-[#2E9BDA]'}`}
+                  >
+                    {aiSpeaking ? "AI'S TURN" : 'YOUR TURN'}
+                  </motion.div>
+                </div>
+
+                {/* Top Eye-Level Question Captions with Smooth Next-Question Transition */}
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={session.phase === SESSION_PHASE.EVALUATING ? 'eval-cap' : `cap-${session.currentQIdx}-${session.activeFollowUp ? 'fu' : 'main'}`}
+                    initial={{ opacity: 0, y: -10, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.985 }}
+                    transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                    onAnimationComplete={() => {
+                      if (session.phase === SESSION_PHASE.ACTIVE) handleQuestionRevealed()
+                    }}
+                    className="absolute top-12 left-3 right-3 z-20 bg-black/60 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 space-y-1.5 shadow-xl"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+                        {(q?.category || 'TECHNICAL').toUpperCase()}
+                      </span>
+                      {session.activeFollowUp && (
+                        <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-violet-500/85 text-white">
+                          FOLLOW-UP
+                        </span>
+                      )}
+                    </div>
+
+                    {session.phase === SESSION_PHASE.EVALUATING ? (
+                      <div className="flex items-center gap-2 text-[13px] font-semibold text-sky-300 py-1">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Analyzing your response &amp; preparing next question...
+                      </div>
+                    ) : (
+                      <p className="text-[13.5px] sm:text-[14.5px] font-semibold text-white leading-snug">
+                        {streamedQuestionText}
+                        {isStreamingQ && <span className="inline-block w-1.5 h-4 ml-1 bg-sky-400 align-middle animate-pulse" />}
+                      </p>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Minimal Vedant Footer */}
+                <div className="absolute bottom-3 left-3 right-3 z-20 bg-black/45 backdrop-blur-sm rounded-xl px-3 py-2 border border-white/10 flex items-center justify-between">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-white leading-tight truncate">Vedant</p>
+                    <p className="text-[10px] text-slate-300 font-medium">AI Interviewer</p>
+                  </div>
+                  {aiSpeaking && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <span className="w-1 h-3 rounded-full bg-violet-400 animate-pulse" />
+                      <span className="w-1 h-4 rounded-full bg-violet-300 animate-pulse delay-75" />
+                      <span className="w-1 h-2 rounded-full bg-violet-400 animate-pulse delay-150" />
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {/* Right Video Tile: Candidate Camera + Active Speaker Glow */}
+              <div
+                className="w-full h-full min-h-[300px] overflow-hidden rounded-2xl transition-all duration-500"
+                style={{
+                  boxShadow: !aiSpeaking && stt.listening
+                    ? '0 0 0 3px rgba(16,185,129,0.22), 0 18px 36px -14px rgba(16,185,129,0.35)'
+                    : '0 8px 24px -16px rgba(15,23,42,0.2)',
+                }}
+              >
+                <DetectionPanel
+                  detectionStatus={detectionStatus}
+                  videoRef={videoRef}
+                  canvasRef={canvasRef}
+                  warningCount={session.cheatingData.warning_count}
+                  maxWarnings={MAX_WARNINGS}
+                  cheatingScore={session.cheatingData.score}
+                  hideIntegrity={true}
+                  videoOnly={true}
+                  overlayContent={
+                    session.phase === SESSION_PHASE.ACTIVE && q ? (
+                      <CandidateVoiceOverlay
+                        value={answerText}
+                        onSubmit={handleSubmitAnswer}
+                        loading={session.phase === SESSION_PHASE.EVALUATING}
+                        questionTimer={session.questionTimer}
+                        diffCfg={diffCfg}
+                        sttHook={stt}
+                        isSpeaking={aiSpeaking}
+                      />
+                    ) : null
+                  }
+                />
+              </div>
             </div>
+
+            {/* Horizontal Question Progress & Record Bar */}
+            <HorizontalQuestionBar
+              currentQIdx={session.currentQIdx}
+              totalQ={session.totalQ}
+              isActive={session.phase === SESSION_PHASE.ACTIVE}
+              answeredIds={new Set(session.answers.map((a) => a?.question_id))}
+            />
           </div>
+
+          <ProctoringRightSidebar
+            cheatingData={session.cheatingData}
+            maxWarnings={MAX_WARNINGS}
+            detectionStatus={detectionStatus}
+            videoRef={videoRef}
+            canvasRef={canvasRef}
+          />
         </div>
       </div>
     

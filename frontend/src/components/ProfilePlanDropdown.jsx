@@ -132,7 +132,7 @@ function ProfilePlanDropdown({ user: propUser, onClose }) {
       } catch {}
     })
     return () => { isMounted = false }
-  }, [user?.id, user?._id])
+  }, [user?.id])
 
   const handleNavigate = (path) => {
     onClose?.()

@@ -57,7 +57,7 @@ export default function JobApplicants() {
   const { jobId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const cacheKey = `careershala_recruiter_applicants:${user?.id || user?._id || user?.email || 'anonymous'}:${jobId || 'unknown'}`
+  const cacheKey = `careershala_recruiter_applicants:${user?.id || user?.email || 'anonymous'}:${jobId || 'unknown'}`
   const hasCachedData = useRef(false)
 
   const userRoles = useMemo(() => {

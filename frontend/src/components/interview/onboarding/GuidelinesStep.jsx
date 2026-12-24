@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Camera, Mic, Eye, Clock4, ShieldAlert, RotateCcw, MonitorCheck, Sparkles, ArrowRight, ShieldCheck, Volume2, BookOpen, ChevronRight } from 'lucide-react'
+import { Camera, Mic, Eye, Clock4, ShieldAlert, RotateCcw, MonitorCheck, Sparkles, ArrowRight, ShieldCheck, Volume2, BookOpen } from 'lucide-react'
 import FlowStepper from './FlowStepper'
 
 const RULES = [

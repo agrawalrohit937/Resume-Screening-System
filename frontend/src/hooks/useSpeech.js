@@ -4,6 +4,41 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 
+/**
+ * Reveals text word-by-word (chunk-by-chunk) when a new question or follow-up arrives.
+ */
+export function useChunkedText(text, wordsPerChunk = 1, intervalMs = 85) {
+  const [visibleText, setVisibleText] = useState('')
+  const [streaming, setStreaming] = useState(false)
+
+  useEffect(() => {
+    if (!text) {
+      setVisibleText('')
+      setStreaming(false)
+      return
+    }
+    const words = text.split(/\s+/)
+    let idx = 0
+    setVisibleText('')
+    setStreaming(true)
+
+    const id = setInterval(() => {
+      idx += wordsPerChunk
+      if (idx >= words.length) {
+        setVisibleText(text)
+        setStreaming(false)
+        clearInterval(id)
+      } else {
+        setVisibleText(words.slice(0, idx).join(' '))
+      }
+    }, intervalMs)
+
+    return () => clearInterval(id)
+  }, [text, wordsPerChunk, intervalMs])
+
+  return { visibleText, streaming }
+}
+
 // ── Speech-to-Text ────────────────────────────────────────────────────────────
 export function useSpeechToText({ onTranscript, onFinalTranscript, language = 'en-US' } = {}) {
   const [listening, setListening] = useState(false)
@@ -102,6 +137,7 @@ export function useTextToSpeech({ rate = 0.95, pitch = 1, volume = 1, lang = 'en
   const [voices, setVoices] = useState([])
   const [selectedVoice, setSelectedVoice] = useState(null)
   const utteranceRef = useRef(null)
+  const keepAliveRef = useRef(null)
 
   useEffect(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -127,6 +163,7 @@ export function useTextToSpeech({ rate = 0.95, pitch = 1, volume = 1, lang = 'en
   const speak = useCallback((text, options = {}) => {
     if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return
 
+    clearInterval(keepAliveRef.current)
     window.speechSynthesis.cancel()
 
     const utterance = new SpeechSynthesisUtterance(text.trim())
@@ -140,12 +177,24 @@ export function useTextToSpeech({ rate = 0.95, pitch = 1, volume = 1, lang = 'en
       utterance.voice = voice
     }
 
-    utterance.onstart = () => setSpeaking(true)
+    utterance.onstart = () => {
+      setSpeaking(true)
+      // Chrome speechSynthesis pauses utterances after ~14s unless nudged
+      clearInterval(keepAliveRef.current)
+      keepAliveRef.current = setInterval(() => {
+        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+          window.speechSynthesis.pause()
+          window.speechSynthesis.resume()
+        }
+      }, 10000)
+    }
     utterance.onend = () => {
+      clearInterval(keepAliveRef.current)
       setSpeaking(false)
       options.onEnd?.()
     }
     utterance.onerror = () => {
+      clearInterval(keepAliveRef.current)
       setSpeaking(false)
       options.onEnd?.()
     }
@@ -155,6 +204,7 @@ export function useTextToSpeech({ rate = 0.95, pitch = 1, volume = 1, lang = 'en
   }, [rate, pitch, volume, lang, selectedVoice])
 
   const stop = useCallback(() => {
+    clearInterval(keepAliveRef.current)
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel()
     }
@@ -184,33 +234,4 @@ export function useTextToSpeech({ rate = 0.95, pitch = 1, volume = 1, lang = 'en
     selectedVoice,
     setSelectedVoice,
   }
-}
-
-// ── Combined hook for interview use ──────────────────────────────────────────
-export function useInterviewVoice({ onAnswerUpdate } = {}) {
-  const [voiceAnswer, setVoiceAnswer] = useState('')
-
-  const stt = useSpeechToText({
-    onFinalTranscript: (text) => {
-      setVoiceAnswer(prev => {
-        const updated = prev + (prev ? ' ' : '') + text
-        onAnswerUpdate?.(updated)
-        return updated
-      })
-    },
-  })
-
-  const tts = useTextToSpeech({ rate: 0.95, pitch: 1 })
-
-  const askQuestion = useCallback((question) => {
-    tts.stop()
-    tts.speak(question, { onEnd: () => stt.startListening() })
-  }, [tts, stt])
-
-  const clearVoiceAnswer = useCallback(() => {
-    setVoiceAnswer('')
-    stt.resetTranscript()
-  }, [stt])
-
-  return { ...stt, ...tts, voiceAnswer, askQuestion, clearVoiceAnswer }
 }

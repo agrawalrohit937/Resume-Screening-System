@@ -1,102 +1,29 @@
 """
-Answer Evaluation Service — Groq LLM (llama-3.3-70b-versatile) powered evaluation
-Scores 0-100 per answer and generates structured feedback
+Answer Evaluation Service — Groq LLM powered evaluation.
+Scores 0-100 per answer and generates structured feedback & session summaries.
 """
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional, Tuple
 
-import httpx
 import structlog
 
-from core.config import settings
 from core.llm_client import groq_key_pool
 from utils.json_utils import parse_llm_json
 
 logger = structlog.get_logger(__name__)
 
-GROQ_URL  = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-120b"
 
-
-# Hesitation sounds vs structural transition words for ESL speech calibration
-HESITATION_SOUNDS  = {"um", "uh", "ah", "er"}
+HESITATION_SOUNDS = {"um", "uh", "ah", "er"}
 STRUCTURAL_FILLERS = {"basically", "literally", "actually", "i mean", "you know", "kind of", "sort of"}
-FILLER_WORDS = HESITATION_SOUNDS | STRUCTURAL_FILLERS
 
-
-class EvaluationService:
-
-    async def evaluate_answer(
-        self,
-        question:       str,
-        answer:         str,
-        category:       str = "technical",
-        difficulty:     str = "medium",
-        job_title:      str = "Software Engineer",
-        ideal_answer:   str = "",
-        voice_pauses:   int = 0,       # num of detected pauses
-        speech_rate:    float = 0.0,   # words per minute (0 = unknown)
-    ) -> Dict[str, Any]:
-        """
-        Full evaluation — returns scores + feedback.
-        ESL Speech & STAR Framework calibrated evaluation engine.
-        """
-        if not answer.strip() or len(answer.strip()) < 5:
-            return self._empty_answer_result()
-
-        # Count hesitation sounds vs structural transition words
-        words = answer.lower().split()
-        hesitations = sum(1 for w in words if w.strip(".,!?") in HESITATION_SOUNDS)
-        structurals = sum(1 for w in words if w.strip(".,!?") in STRUCTURAL_FILLERS)
-        fillers     = hesitations + structurals
-
-        # ESL & Accented speech confidence calibration
-        conf_penalty = 0
-        if voice_pauses > 6:   conf_penalty += 5
-        if voice_pauses > 12:  conf_penalty += 10
-        # Relaxed WPM cadence range for non-native English speakers (65 - 190 WPM)
-        if speech_rate > 0 and (speech_rate < 65 or speech_rate > 190):
-            conf_penalty += 8
-        if hesitations > 5:    conf_penalty += 8
-        if structurals > 7:    conf_penalty += 4 # Minimal penalty for structural transition phrases
-
-        prompt = self._build_prompt(question, answer, category, difficulty, job_title, ideal_answer, fillers)
-
-        raw = await self._call_groq(prompt)
-        if not raw:
-            return self._heuristic_eval(answer, question, fillers, conf_penalty)
-
-        result = self._parse_response(raw)
-        if not result:
-            return self._heuristic_eval(answer, question, fillers, conf_penalty)
-
-        # Apply voice-based confidence adjustment
-        result["confidence_score"] = max(0, result.get("confidence_score", 60) - conf_penalty)
-        result["filler_word_count"] = fillers
-        result["voice_pauses"]      = voice_pauses
-        result["speech_rate_wpm"]   = round(speech_rate, 1)
-
-        # Compute composite overall score
-        result["overall_score"] = round(
-            result.get("relevance_score", 60) * 0.35 +
-            result.get("clarity_score",   60) * 0.25 +
-            result.get("confidence_score",60) * 0.20 +
-            result.get("technical_score", 60) * 0.20,
-            1,
-        )
-
-        logger.info("Answer evaluated", score=result["overall_score"])
-        return result
-
-    # ── Prompt builder ────────────────────────────────────────────────────────
-    def _build_prompt(self, question, answer, category, difficulty, job_title, ideal, fillers):
-        return f"""You are an expert technical interviewer evaluating a job interview answer.
+_ANSWER_PROMPT = """You are an expert technical interviewer evaluating a job interview answer.
 
 ROLE BEING INTERVIEWED FOR: {job_title}
 QUESTION CATEGORY: {category}
 DIFFICULTY: {difficulty}
 QUESTION: {question}
 CANDIDATE'S ANSWER: {answer}
-IDEAL ANSWER CONTEXT: {ideal or "Not provided — use your expertise."}
+IDEAL ANSWER CONTEXT: {ideal}
 FILLER WORDS DETECTED: {fillers}
 
 Evaluate strictly and return ONLY valid JSON — no markdown, no explanation, no code fences:
@@ -127,120 +54,10 @@ Evaluate strictly and return ONLY valid JSON — no markdown, no explanation, no
   }}
 }}"""
 
-    # ── Groq API call ─────────────────────────────────────────────────────────
-    async def _call_groq(self, prompt: str) -> Optional[str]:
-        async def _make_request(key: str) -> Optional[str]:
-            if not key:
-                logger.warning("GROQ_API_KEY not set — using heuristic evaluation")
-                return None
-
-            async with httpx.AsyncClient(timeout=25.0) as client:
-                r = await client.post(
-                    GROQ_URL,
-                    headers={
-                        "Authorization": f"Bearer {key}",
-                        "Content-Type": "application/json"
-                    },
-                    json={
-                        "model": GROQ_MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": 1000,
-                        "temperature": 0.3,
-                    },
-                )
-                data = r.json()
-
-                if r.status_code != 200:
-                    raise RuntimeError(f"Groq HTTP {r.status_code}: {data}")
-
-                if "choices" not in data or not data["choices"]:
-                    raise ValueError(f"Groq invalid response: {data}")
-
-                return data["choices"][0]["message"]["content"].strip()
-
-        try:
-            return await groq_key_pool.execute_async_with_fallback(_make_request)
-        except Exception as e:
-            logger.error("Groq API error after rotation", error=str(e))
-            return None
-
-    # ── Parse LLM JSON response ───────────────────────────────────────────────
-    def _parse_response(self, raw: str) -> Optional[Dict]:
-        data = parse_llm_json(raw, default=None)
-        return data if isinstance(data, dict) else None
-
-    # ── Heuristic fallback ────────────────────────────────────────────────────
-    def _heuristic_eval(self, answer: str, question: str, fillers: int, conf_penalty: int) -> Dict:
-        words = answer.split()
-        length_score  = min(100, max(20, len(words) * 2))          # longer = better up to 50 words
-        filler_penalty = min(30, fillers * 4)
-        base = max(30, length_score - filler_penalty - conf_penalty)
-
-        return {
-            "relevance_score":   min(100, base + 10),
-            "clarity_score":     min(100, base),
-            "confidence_score":  max(0,   base - conf_penalty),
-            "technical_score":   min(100, base + 5),
-            "overall_score":     base,
-            "grade":             self._grade(base),
-            "feedback":          "Evaluation performed locally — connect Groq API for AI feedback.",
-            "strengths":         ["Answer was submitted"],
-            "weaknesses":        ["Add more detail and examples for higher scores"],
-            "improvement_tips":  ["Be more specific", "Use the STAR method for behavioral questions", "Add technical depth"],
-            "ideal_answer_summary": "See the question again and structure your answer with Situation, Task, Action, Result.",
-            "keywords_found":    [],
-            "keywords_missing":  [],
-            "filler_word_count": fillers,
-            "confidence_indicators": {
-                "uses_hedge_language":     fillers > 3,
-                "answer_is_complete":      len(words) > 30,
-                "shows_examples":          "example" in answer.lower() or "for instance" in answer.lower(),
-                "uses_structured_format":  any(w in answer.lower() for w in ["first","second","finally","step"]),
-            },
-        }
-
-    def _empty_answer_result(self) -> Dict:
-        return {
-            "relevance_score": 0, "clarity_score": 0, "confidence_score": 0,
-            "technical_score": 0, "overall_score": 0, "grade": "F",
-            "feedback": "No answer provided for this question.",
-            "strengths": [], "weaknesses": ["No answer given"],
-            "improvement_tips": ["Always attempt to answer — partial answers are scored higher than blank ones."],
-            "ideal_answer_summary": "", "keywords_found": [], "keywords_missing": [],
-            "filler_word_count": 0,
-        }
-
-    def _grade(self, score: float) -> str:
-        if score >= 95: return "A+"
-        if score >= 90: return "A"
-        if score >= 85: return "B+"
-        if score >= 75: return "B"
-        if score >= 65: return "C+"
-        if score >= 55: return "C"
-        if score >= 45: return "D"
-        return "F"
-
-    # ── Session summary evaluator ─────────────────────────────────────────────
-    async def generate_session_summary(
-        self,
-        job_title: str,
-        qa_pairs: List[Dict],
-        overall_score: float,
-        cheating_score: float,
-    ) -> Dict[str, Any]:
-        """Generate a holistic summary for the final report after all answers."""
-        if not getattr(settings, "GROQ_API_KEY", None):
-            return self._fallback_summary(qa_pairs, overall_score)
-
-        qa_text = "\n".join([
-            f"Q{i+1}: {qa['question']}\nA: {qa['answer'][:200]}...\nScore: {qa.get('score',0)}/100"
-            for i, qa in enumerate(qa_pairs[:10])
-        ])
-
-        prompt = f"""You are a career coach reviewing a mock interview for: {job_title}
+_SUMMARY_PROMPT = """You are a career coach reviewing a mock interview for: {job_title}
 
 OVERALL SCORE: {overall_score}/100
-CHEATING SCORE: {cheating_score*100:.0f}/100 (higher = more suspicious)
+CHEATING SCORE: {cheating_pct:.0f}/100 (higher = more suspicious)
 
 QUESTIONS AND ANSWERS:
 {qa_text}
@@ -262,27 +79,133 @@ Write a comprehensive interview report. Return ONLY valid JSON:
   "estimated_experience_level": "<junior|mid|senior|lead>"
 }}"""
 
-        raw = await self._call_groq(prompt)
-        if raw:
-            parsed = self._parse_response(raw)
-            if parsed:
-                return parsed
 
-        return self._fallback_summary(qa_pairs, overall_score)
+def _analyze_speech(answer: str, voice_pauses: int, speech_rate: float) -> Tuple[int, int]:
+    """Return (total_fillers, confidence_penalty) calibrated for ESL speech."""
+    words = [w.strip(".,!?") for w in answer.lower().split()]
+    hesitations = sum(1 for w in words if w in HESITATION_SOUNDS)
+    structurals = sum(1 for w in words if w in STRUCTURAL_FILLERS)
 
-    def _fallback_summary(self, qa_pairs, overall_score):
+    penalty = 0
+    if voice_pauses > 6:
+        penalty += 5
+    if voice_pauses > 12:
+        penalty += 10
+    if speech_rate > 0 and (speech_rate < 65 or speech_rate > 190):
+        penalty += 8
+    if hesitations > 5:
+        penalty += 8
+    if structurals > 7:
+        penalty += 4
+    return hesitations + structurals, penalty
+
+
+def _parse_json_dict(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not raw:
+        return None
+    data = parse_llm_json(raw, default=None)
+    return data if isinstance(data, dict) else None
+
+
+class EvaluationService:
+    """Evaluates individual interview answers and generates holistic session summaries."""
+
+    async def evaluate_answer(
+        self,
+        question: str,
+        answer: str,
+        category: str = "technical",
+        difficulty: str = "medium",
+        job_title: str = "Software Engineer",
+        ideal_answer: str = "",
+        voice_pauses: int = 0,
+        speech_rate: float = 0.0,
+    ) -> Dict[str, Any]:
+        """Evaluate an answer via Groq LLM with ESL speech calibration and heuristic fallback."""
+        if len(answer.strip()) < 5:
+            return self._empty_answer_result()
+
+        fillers, conf_penalty = _analyze_speech(answer, voice_pauses, speech_rate)
+        prompt = _ANSWER_PROMPT.format(
+            job_title=job_title,
+            category=category,
+            difficulty=difficulty,
+            question=question,
+            answer=answer,
+            ideal=ideal_answer or "Not provided — use your expertise.",
+            fillers=fillers,
+        )
+
+        result = _parse_json_dict(await self.call_groq(prompt))
+        if not result:
+            raise RuntimeError("Groq evaluation failed or returned invalid JSON")
+
+        result["confidence_score"] = max(0, result.get("confidence_score", 60) - conf_penalty)
+        result["filler_word_count"] = fillers
+        result["voice_pauses"] = voice_pauses
+        result["speech_rate_wpm"] = round(speech_rate, 1)
+        result["overall_score"] = round(
+            result.get("relevance_score", 60) * 0.35
+            + result.get("clarity_score", 60) * 0.25
+            + result.get("confidence_score", 60) * 0.20
+            + result.get("technical_score", 60) * 0.20,
+            1,
+        )
+
+        logger.info("Answer evaluated", score=result["overall_score"])
+        return result
+
+    async def generate_session_summary(
+        self,
+        job_title: str,
+        qa_pairs: List[Dict[str, Any]],
+        overall_score: float,
+        cheating_score: float,
+    ) -> Dict[str, Any]:
+        """Generate a holistic summary for the final report after all answers."""
+        qa_text = "\n".join(
+            f"Q{i + 1}: {qa['question']}\nA: {qa['answer'][:200]}...\nScore: {qa.get('score', 0)}/100"
+            for i, qa in enumerate(qa_pairs[:10])
+        )
+        prompt = _SUMMARY_PROMPT.format(
+            job_title=job_title,
+            overall_score=overall_score,
+            cheating_pct=cheating_score * 100,
+            qa_text=qa_text,
+        )
+        parsed = _parse_json_dict(await self.call_groq(prompt))
+        if not parsed:
+            raise RuntimeError("Groq session summary failed or returned invalid JSON")
+        return parsed
+
+    async def call_groq(self, prompt: str) -> Optional[str]:
+        """Execute a Groq chat completion using shared key pool rotation."""
+        try:
+            return await groq_key_pool.chat_completion(
+                messages=[{"role": "user", "content": prompt}],
+                model=GROQ_MODEL,
+                temperature=0.3,
+                max_tokens=1000,
+                timeout=25.0,
+            )
+        except Exception as e:
+            logger.error("Groq API error after rotation", error=str(e))
+            return None
+
+    def _empty_answer_result(self) -> Dict[str, Any]:
         return {
-            "executive_summary": f"Candidate completed the interview with an overall score of {overall_score:.0f}/100. Connect Groq API for detailed AI analysis.",
-            "top_strengths": ["Completed all questions", "Showed effort in responses"],
-            "critical_gaps": ["More detail needed", "Improve technical depth"],
-            "skill_radar": {
-                "technical_knowledge": overall_score,
-                "communication": overall_score * 0.9,
-                "problem_solving": overall_score * 0.85,
-                "confidence": overall_score * 0.8,
-                "interview_readiness": overall_score * 0.9,
-            },
-            "hiring_recommendation": "Maybe" if overall_score >= 60 else "No",
-            "next_steps": ["Practice daily", "Study system design", "Work on STAR method"],
-            "estimated_experience_level": "mid",
+            "relevance_score": 0,
+            "clarity_score": 0,
+            "confidence_score": 0,
+            "technical_score": 0,
+            "overall_score": 0,
+            "grade": "F",
+            "feedback": "No answer provided for this question.",
+            "strengths": [],
+            "weaknesses": ["No answer given"],
+            "improvement_tips": ["Always attempt to answer — partial answers are scored higher than blank ones."],
+            "ideal_answer_summary": "",
+            "keywords_found": [],
+            "keywords_missing": [],
+            "filler_word_count": 0,
         }

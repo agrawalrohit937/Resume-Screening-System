@@ -294,9 +294,10 @@ export function useAdvancedDetection({
     const isLookingDown = gaze.dir === 'down' || gaze.offsetY > 0.10 || (gaze.eyeGazeDrop !== undefined && gaze.eyeGazeDrop > 0.05) || headPose.pitch > 6.0
     trackLookingDown(isLookingDown)
 
-    // Looking away detection
-    const isAway = !isLookingDown && (gaze.dir !== 'center' || Math.abs(headPose.yaw) > 28 || Math.abs(headPose.pitch) > 28)
+    // Looking away detection (left/right only — looking up is allowed, looking down is tracked above)
+    const isAway = !isLookingDown && (gaze.dir === 'left' || gaze.dir === 'right' || Math.abs(headPose.yaw) > 28)
     trackLookAway(isAway)
+    const effectiveDir = isLookingDown ? 'down' : (gaze.dir === 'up' ? 'center' : gaze.dir)
 
     if (eyeOpen < 0.15) {
       emitEvent('eyes_closed', 'high', 'Eyes closed or face obstructed')
@@ -306,7 +307,7 @@ export function useAdvancedDetection({
     const prev = prevValuesRef.current
     const now = Date.now()
     const faceChanged = prev.faceCount !== count
-    const gazeDirChanged = prev.gazeDir !== (isLookingDown ? 'down' : gaze.dir)
+    const gazeDirChanged = prev.gazeDir !== effectiveDir
     const lookingDownChanged = prev.isLookingDown !== isLookingDown
     const significantGazeShift = Math.abs(gaze.offsetX - prev.gazeOffX) > 0.08 || Math.abs(gaze.offsetY - prev.gazeOffY) > 0.08
     const significantEyeShift = Math.abs(eyeOpen - prev.eyeOpen) > 0.15
@@ -324,7 +325,7 @@ export function useAdvancedDetection({
     ) {
       prevValuesRef.current = {
         faceCount: count,
-        gazeDir: isLookingDown ? 'down' : gaze.dir,
+        gazeDir: effectiveDir,
         gazeOffX: gaze.offsetX,
         gazeOffY: gaze.offsetY,
         eyeOpen: eyeOpen,
@@ -338,7 +339,7 @@ export function useAdvancedDetection({
           ...s,
           faceCount:   count,
           workerStatus: 'ready',
-          gazeDir:     isLookingDown ? 'down' : gaze.dir,
+          gazeDir:     effectiveDir,
           gazeOffX:    gaze.offsetX,
           gazeOffY:    gaze.offsetY,
           eyeOpenness: eyeOpen,

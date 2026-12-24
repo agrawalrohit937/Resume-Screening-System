@@ -1,36 +1,26 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import {
-  Briefcase, Sliders, Layers, Sparkles, ArrowRight, Zap, Target,
-  Crosshair, Rocket, CheckCircle2, Search, Bot, Clock, List, Check, Star, Loader2
+  Briefcase, Sliders, Sparkles, ArrowRight, Target,
+  Crosshair, Rocket, Search, Bot, Clock, List, Check, Loader2,
+  FileText, Upload, X, AlertCircle
 } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../../../services/api'
 import FlowStepper from './FlowStepper'
 
 const DIFFICULTIES = [
-  { id: 'easy', label: 'Warm-up', sub: 'Great for building confidence.', time: 2, icon: Target, color: 'text-emerald-500', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-  { id: 'medium', label: 'Real Interview', sub: 'Realistic experience for preparation.', time: 3, icon: Crosshair, color: 'text-[#2E9BDA]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]', recommended: true },
-  { id: 'hard', label: 'Challenge', sub: 'High pressure, advanced questions.', time: 4, icon: Rocket, color: 'text-rose-500', bg: 'bg-rose-50', border: 'border-rose-200' },
-]
-
-const INTERVIEW_TYPES = [
-  { id: 'mixed', label: 'All-in-One', desc: 'Technical, experience & workplace scenarios.', icon: Layers },
-  { id: 'technical', label: 'Technical Core', desc: 'Core skills and hands-on execution.', icon: Briefcase },
-  { id: 'behavioral', label: 'Behavioral', desc: 'Past projects, teamwork & leadership.', icon: CheckCircle2 },
-  { id: 'situational', label: 'Situational', desc: 'Real-time challenges & critical calls.', icon: Zap },
+  { id: 'easy', label: 'Warm-up', sub: 'Great for building confidence · 4 Qs.', numQuestions: 4, time: 2, icon: Target, color: 'text-emerald-500', bg: 'bg-emerald-50', border: 'border-emerald-200' },
+  { id: 'medium', label: 'Real Interview', sub: 'Realistic experience for preparation · 8 Qs.', numQuestions: 8, time: 3, icon: Crosshair, color: 'text-[#2E9BDA]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]', recommended: true },
+  { id: 'hard', label: 'Challenge', sub: 'High pressure, advanced questions · 8 Qs.', numQuestions: 8, time: 4, icon: Rocket, color: 'text-rose-500', bg: 'bg-rose-50', border: 'border-rose-200' },
 ]
 
 const POPULAR_ROLES = ['Python Backend', 'AI Engineer', 'ML Engineer', 'Data Scientist', 'Frontend', 'Full Stack']
 
-const QUESTION_PRESETS = [
-  { id: 'short', label: 'Sprint', count: 3, icon: Zap },
-  { id: 'standard', label: 'Standard', count: 8, icon: Target },
-  { id: 'complete', label: 'Full Interview', count: 15, icon: Crosshair },
-]
-
 const CHECKLIST = [
-  'Adaptive to your performance',
-  'Real-time AI feedback',
-  'Detailed scorecard & insights',
+  'Resume, JD, Scenario & DSA rounds',
+  'Dynamic AI follow-up probing',
+  'Full scorecard at interview end',
 ]
 
 const fadeUp = {
@@ -44,8 +34,57 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
     difficulty: 'medium',
     interview_type: 'mixed',
     num_questions: 8,
+    job_description: navState?.job_description || '',
   })
   const [focused, setFocused] = useState(false)
+  const [jdUploading, setJdUploading] = useState(false)
+  const [jdFileName, setJdFileName] = useState('')
+  const [jdError, setJdError] = useState('')
+  const [isDragging, setIsDragging] = useState(false)
+  const [jdTab, setJdTab] = useState('pdf') // 'pdf' | 'paste'
+  const jdFileRef = useRef(null)
+
+  const processJdFile = async (file) => {
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      const msg = 'Only PDF files are supported. Please upload a 1-page JD PDF or paste required skills below.'
+      setJdError(msg)
+      toast.error(msg)
+      return
+    }
+    setJdError('')
+    setJdUploading(true)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const { data } = await api.post('/live-interview/extract-jd', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      setForm((f) => ({ ...f, job_description: data.jd_text || '' }))
+      setJdFileName(file.name)
+      toast.success('1-page JD PDF extracted!')
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Could not read PDF. Please paste the JD or required skills below.'
+      setJdError(msg)
+      setJdFileName('')
+      toast.error(msg)
+    } finally {
+      setJdUploading(false)
+      if (jdFileRef.current) jdFileRef.current.value = ''
+    }
+  }
+
+  const handleJdPdfUpload = (e) => {
+    processJdFile(e.target.files?.[0])
+  }
+
+  const handleJdDrop = (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragging(false)
+    const file = e.dataTransfer?.files?.[0]
+    if (file) processJdFile(file)
+  }
 
   useEffect(() => {
     if (navState?.job_title) setForm((f) => ({ ...f, job_title: navState.job_title }))
@@ -124,7 +163,7 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
                       <div className="w-5 h-5 rounded-md bg-blue-50 flex items-center justify-center"><Target className="h-3 w-3 text-[#2E9BDA]" /></div>
                       Interview Mode
                     </div>
-                    <span className="font-bold text-blue-950 text-[14px]">{INTERVIEW_TYPES.find(t => t.id === form.interview_type)?.label}</span>
+                    <span className="font-bold text-blue-950 text-[14px]">Structured (4 Rounds)</span>
                   </div>
                 </div>
               </div>
@@ -143,7 +182,7 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
           </motion.div>
 
           {/* ── RIGHT PANEL ── */}
-          <motion.div initial="hidden" animate="show" custom={2} variants={fadeUp} className="lg:col-span-8 flex flex-col gap-4">
+          <motion.div initial="hidden" animate="show" custom={2} variants={fadeUp} className="lg:col-span-8 flex flex-col gap-4 h-full">
 
             {/* 1. ROLE INPUT */}
             <div>
@@ -185,41 +224,131 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
               </div>
             </div>
 
-            {/* 2. INTERVIEW FOCUS */}
-            <div>
-              <label className="flex items-center gap-1.5 text-[#1d6fa5] font-extrabold text-[13px] mb-2">
-                <Layers className="h-4 w-4" /> Choose Interview Focus
-              </label>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {INTERVIEW_TYPES.map((t) => {
-                  const active = form.interview_type === t.id
-                  const Icon = t.icon
-                  return (
+            {/* 1.5. OPTIONAL JD (OR TOGGLE: UPLOAD 1-PAGE PDF vs PASTE JD / SKILLS) */}
+            <div className="bg-white border border-blue-100 rounded-2xl p-4 shadow-[0_1px_4px_rgba(15,23,42,0.03)] flex-1 flex flex-col gap-3 min-h-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-[#1d6fa5] font-extrabold text-[13px]">
+                  <FileText className="h-4 w-4" /> Job Description / Required Skills
+                  <span className="text-[11px] font-semibold text-blue-900/40">(Optional)</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  {/* Clear button */}
+                  {form.job_description && (
                     <button
-                      key={t.id}
                       type="button"
-                      onClick={() => setForm((f) => ({ ...f, interview_type: t.id }))}
-                      className={`relative flex flex-col items-center text-center p-3 rounded-xl border-2 transition-all cursor-pointer ${
-                        active ? 'bg-[#F0F7FF] border-[#2E9BDA] shadow-sm' : 'bg-white border-blue-50 hover:border-blue-200'
+                      onClick={() => { setForm((f) => ({ ...f, job_description: '' })); setJdFileName(''); setJdError('') }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-900/45 hover:text-rose-500 transition cursor-pointer mr-1"
+                    >
+                      <X className="h-3.5 w-3.5" /> Clear
+                    </button>
+                  )}
+
+                  {/* Unambiguous OR Segmented Switch */}
+                  <div className="inline-flex items-center bg-slate-100 rounded-xl p-1 border border-blue-100/70">
+                    <button
+                      type="button"
+                      onClick={() => setJdTab('pdf')}
+                      className={`px-3 py-1 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer ${
+                        jdTab === 'pdf'
+                          ? 'bg-white text-[#1d6fa5] shadow-xs'
+                          : 'text-blue-900/50 hover:text-blue-950'
                       }`}
                     >
-                      {active && (
-                        <div className="absolute top-1.5 right-1.5 h-4 w-4 bg-[#2E9BDA] rounded-full flex items-center justify-center">
-                          <Check className="h-2.5 w-2.5 text-white" strokeWidth={4} />
-                        </div>
-                      )}
-                      <div className={`p-2.5 rounded-lg mb-2 transition-colors ${active ? 'bg-[#2E9BDA] text-white' : 'bg-blue-50 text-[#1d6fa5]'}`}>
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <span className="text-[14px] font-extrabold text-blue-950 mb-1">{t.label}</span>
-                      <span className="text-[11px] font-medium text-blue-900/50 leading-tight">{t.desc}</span>
+                      Upload 1-Page PDF
                     </button>
-                  )
-                })}
+                    <button
+                      type="button"
+                      onClick={() => setJdTab('paste')}
+                      className={`px-3 py-1 rounded-lg text-[11.5px] font-bold transition-all cursor-pointer ${
+                        jdTab === 'paste'
+                          ? 'bg-white text-[#1d6fa5] shadow-xs'
+                          : 'text-blue-900/50 hover:text-blue-950'
+                      }`}
+                    >
+                      Paste JD / Skills
+                    </button>
+                  </div>
+                </div>
               </div>
+
+              <input
+                ref={jdFileRef}
+                type="file"
+                accept=".pdf"
+                onChange={handleJdPdfUpload}
+                className="hidden"
+              />
+
+              {jdTab === 'pdf' ? (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => !jdUploading && jdFileRef.current?.click()}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') jdFileRef.current?.click() }}
+                  onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true) }}
+                  onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(false) }}
+                  onDrop={handleJdDrop}
+                  className={`flex-1 min-h-[150px] rounded-xl border-2 border-dashed p-5 flex flex-col items-center justify-center text-center transition-all cursor-pointer select-none ${
+                    isDragging
+                      ? 'border-[#2E9BDA] bg-[#2E9BDA]/10 scale-[1.005]'
+                      : jdFileName && !jdError
+                      ? 'border-emerald-300 bg-emerald-50/40'
+                      : 'border-blue-200/80 bg-slate-50/70 hover:border-[#2E9BDA] hover:bg-blue-50/40'
+                  }`}
+                >
+                  <div className={`w-11 h-11 rounded-2xl flex items-center justify-center mb-2.5 ${
+                    jdFileName && !jdError ? 'bg-emerald-100 text-emerald-600' : 'bg-blue-100/70 text-[#1d6fa5]'
+                  }`}>
+                    {jdUploading ? (
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    ) : jdFileName && !jdError ? (
+                      <Check className="h-5 w-5" />
+                    ) : (
+                      <Upload className="h-5 w-5" />
+                    )}
+                  </div>
+
+                  {jdUploading ? (
+                    <p className="text-[13px] font-bold text-[#1d6fa5]">Extracting your 1-page JD PDF...</p>
+                  ) : jdFileName && !jdError ? (
+                    <>
+                      <p className="text-[13px] font-extrabold text-emerald-700 truncate max-w-full px-3">
+                        {jdFileName}
+                      </p>
+                      <p className="text-[11px] font-semibold text-emerald-600/80 mt-1">
+                        JD extracted! Drop another PDF to replace, or switch to &ldquo;Paste JD / Skills&rdquo; to edit.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[13.5px] font-bold text-blue-950 leading-snug">
+                        Drag &amp; drop your <span className="text-[#1d6fa5]">1-page JD PDF</span> here
+                      </p>
+                      <p className="text-[11.5px] font-semibold text-blue-900/45 mt-1">
+                        or click to browse · Single-page PDF only (or switch to Paste JD / Skills)
+                      </p>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <textarea
+                  value={form.job_description}
+                  onChange={(e) => { setForm((f) => ({ ...f, job_description: e.target.value })); if (jdError) setJdError('') }}
+                  placeholder="Paste full Job Description or required skills (e.g. Python, FastAPI, PostgreSQL, Redis, System Design, DSA)..."
+                  className="flex-1 min-h-[150px] w-full bg-slate-50/50 border border-blue-200/70 focus:bg-white focus:border-[#2E9BDA] focus:shadow-[0_0_0_3px_rgba(46,155,218,0.1)] rounded-xl px-4 py-3 text-[13px] font-medium text-blue-950 outline-none placeholder:text-blue-900/35 resize-none transition-all"
+                />
+              )}
+
+              {jdError && (
+                <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11.5px] font-semibold text-rose-700">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{jdError}</span>
+                </div>
+              )}
             </div>
 
-            {/* 3. SET DIFFICULTY */}
+            {/* 2. SET DIFFICULTY */}
             <div>
               <label className="flex items-center gap-1.5 text-[#1d6fa5] font-extrabold text-[13px] mb-2">
                 <Sliders className="h-4 w-4" /> Set Difficulty
@@ -232,7 +361,7 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
                     <button
                       key={d.id}
                       type="button"
-                      onClick={() => setForm((f) => ({ ...f, difficulty: d.id }))}
+                      onClick={() => setForm((f) => ({ ...f, difficulty: d.id, num_questions: d.numQuestions }))}
                       className={`relative text-left p-3.5 rounded-xl border-2 transition-all cursor-pointer ${
                         active ? `${d.bg} ${d.border} shadow-sm` : 'bg-white border-blue-50 hover:border-blue-200'
                       }`}
@@ -255,38 +384,7 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
               </div>
             </div>
 
-            {/* 4. SESSION LENGTH */}
-            <div>
-              <label className="flex items-center gap-1.5 text-[#1d6fa5] font-extrabold text-[13px] mb-2">
-                <Clock className="h-4 w-4" /> Choose Session Length
-              </label>
-              <div className="flex bg-white border border-blue-50 rounded-xl p-1 shadow-sm">
-                {QUESTION_PRESETS.map((p) => {
-                  const active = form.num_questions === p.count
-                  const Icon = p.icon
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setForm((f) => ({ ...f, num_questions: p.count }))}
-                      className={`flex-1 flex flex-col items-center justify-center py-2.5 rounded-lg transition-all cursor-pointer ${
-                        active ? 'bg-white shadow-[0_2px_8px_rgba(15,23,42,0.06)] border border-blue-100' : 'hover:bg-blue-50/50 border border-transparent'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <Icon className={`h-4 w-4 ${active ? 'text-[#1d6fa5]' : 'text-blue-900/30'}`} />
-                        <span className={`text-[14px] font-extrabold ${active ? 'text-blue-950' : 'text-blue-900/50'}`}>{p.label}</span>
-                      </div>
-                      <span className={`text-[11.5px] font-semibold ${active ? 'text-blue-900/60' : 'text-blue-900/40'}`}>
-                        {p.count} Qs · ~{Math.round(p.count * (selectedDiff?.time || 3))} min
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* 5. CONTINUE BUTTON */}
+            {/* 3. CONTINUE BUTTON */}
             <div className="mt-auto pt-2">
               <motion.button
                 type="button"
@@ -299,7 +397,7 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
                 {loading ? (
                   <span className="inline-flex items-center gap-2">
                     <Loader2 className="h-4 w-4 animate-spin text-white" />
-                    Generating AI Questions with Groq...
+                    Preparing your personalized interview...
                   </span>
                 ) : (
                   <>
@@ -309,7 +407,7 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
               </motion.button>
               {loading && (
                 <p className="text-center text-[12px] font-semibold text-[#1d6fa5] mt-2 animate-pulse">
-                  Groq AI is curating custom technical questions for "{form.job_title}"...
+                  Curating role-specific questions for "{form.job_title}"...
                 </p>
               )}
             </div>

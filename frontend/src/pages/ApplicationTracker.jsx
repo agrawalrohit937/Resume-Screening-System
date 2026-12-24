@@ -70,7 +70,7 @@ const STAGE_CONFIG = {
 
 export default function ApplicationTracker() {
   const { user } = useAuth()
-  const cacheKey = `careershala_applications_cache:${user?.id || user?._id || user?.email || 'anonymous'}`
+  const cacheKey = `careershala_applications_cache:${user?.id || user?.email || 'anonymous'}`
   const hasCachedApplications = useRef(false)
   const [applications, setApplications] = useState([])
   const [loading, setLoading] = useState(false)

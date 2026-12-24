@@ -22,7 +22,7 @@ import { getMyPostedJobs, getRecruiterStats } from '../../services/api'
 export default function RecruiterDashboard() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const cacheKey = `careershala_recruiter_dashboard:${user?.id || user?._id || user?.email || 'anonymous'}`
+  const cacheKey = `careershala_recruiter_dashboard:${user?.id || user?.email || 'anonymous'}`
   const hasCachedData = useRef(false)
   const [jobs, setJobs] = useState([])
   const [stats, setStats] = useState({

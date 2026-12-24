@@ -161,7 +161,7 @@ const Navbar = memo(function Navbar({ onMenuToggle, sidebarCollapsed }) {
       window.removeEventListener('careershala:gamification-updated', syncStreak)
       window.removeEventListener('careershala:streak-updated', syncStreak)
     }
-  }, [user?.id, user?._id, isRecruiter])
+  }, [user?.id, isRecruiter])
 
   // Clean route display name
   const pageTitle = (() => {

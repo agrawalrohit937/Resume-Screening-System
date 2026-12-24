@@ -68,7 +68,7 @@ export function CopilotProvider({ children }) {
   const location = useLocation();
   const auth = useAuth?.() || {};
   const user = auth.user;
-  const userId = user?.id || user?._id || user?.user_id || null;
+  const userId = user?.id || user?.user_id || null;
 
   const [isOpen, setIsOpen] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState(null);

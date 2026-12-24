@@ -1,6 +1,6 @@
 import React from 'react'
 import { motion } from 'framer-motion'
-import { CheckCircle2, ShieldCheck, Clock, Building2, Briefcase, ArrowRight, Home } from 'lucide-react'
+import { CheckCircle2, ShieldCheck, Clock, Building2, Briefcase, Home } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 export default function EmployerAssessmentComplete({ sessionData = {} }) {

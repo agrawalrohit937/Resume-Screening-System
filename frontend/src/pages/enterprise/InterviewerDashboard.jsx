@@ -99,7 +99,7 @@ export default function InterviewerDashboard() {
   // ── Selected Job Object ──
   const selectedJob = useMemo(() => {
     if (selectedJobId === 'all') return null
-    return jobs.find((j) => String(j.id || j._id) === String(selectedJobId)) || null
+    return jobs.find((j) => String(j.id) === String(selectedJobId)) || null
   }, [jobs, selectedJobId])
 
   // ── Excel Export ──
@@ -279,7 +279,7 @@ export default function InterviewerDashboard() {
             </button>
 
             {jobs.map((job) => {
-              const jid = String(job.id || job._id)
+              const jid = String(job.id)
               const count = jobCounts[jid]?.total || 0
               const isSelected = selectedJobId === jid
 

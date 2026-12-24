@@ -6,7 +6,6 @@ Extends existing interview_service.py with real AI capabilities.
 import asyncio
 from typing import List, Optional, Dict, Any
 
-import httpx
 import structlog
 
 from core.config import settings
@@ -17,7 +16,6 @@ from utils.json_utils import parse_llm_json
 logger = structlog.get_logger(__name__)
 
 # ─── Provider Config ──────────────────────────────────────────────────────────
-GROQ_BASE = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-120b"
 GEMINI_MODEL = "gemini-2.5-flash"
 
@@ -357,34 +355,14 @@ Evaluate this answer and return ONLY valid JSON (no markdown):
 
     async def _call_groq(self, prompt: str, max_tokens: int) -> Optional[str]:
         """Call Groq API, rotating through all available keys on rate limits."""
-        async def _make_request(key: str) -> Optional[str]:
-            if not key:
-                return None
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                r = await client.post(
-                    GROQ_BASE,
-                    headers={
-                        "Authorization": f"Bearer {key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": GROQ_MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": max_tokens,
-                        "temperature": 0.7,
-                    },
-                )
-                data = r.json()
-                if r.status_code != 200:
-                    raise RuntimeError(f"Groq HTTP {r.status_code}: {data}")
-
-                if "choices" not in data or not data["choices"]:
-                    raise ValueError(f"Groq invalid response: {data}")
-
-                return data["choices"][0]["message"]["content"].strip()
-
         try:
-            return await groq_key_pool.execute_async_with_fallback(_make_request)
+            return await groq_key_pool.chat_completion(
+                messages=[{"role": "user", "content": prompt}],
+                model=GROQ_MODEL,
+                temperature=0.7,
+                max_tokens=max_tokens,
+                timeout=30.0,
+            )
         except Exception as e:
             logger.warning("All Groq keys failed", error=str(e))
             return None

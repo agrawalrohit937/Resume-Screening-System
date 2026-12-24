@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import { useInterviewWebSocket } from './useInterviewWebSocket'
 
 const BASE = '/live-interview'
 
@@ -17,10 +18,11 @@ export const SESSION_PHASE = {
 export function useInterviewSession() {
   const [phase,         setPhase]       = useState(SESSION_PHASE.SETUP)
   const [session,       setSession]     = useState(null)
-  const [config,        setConfig]      = useState({ job_title:'', difficulty:'medium', interview_type:'mixed', num_questions:8 })
+  const [config,        setConfig]      = useState({ job_title: '', difficulty:'medium', interview_type:'mixed', num_questions: 8 })
   const [currentQIdx,   setCurrentQIdx] = useState(0)
   const [answers,       setAnswers]     = useState([])
   const [currentEval,   setCurrentEval] = useState(null)
+  const [activeFollowUp, setActiveFollowUp] = useState(null)
   const [cheatingData, setCheatingData] = useState({ score:0, warning_count:0, events:[] })
   const [sessionReport, setSessionReport] = useState(null)
   const [loading,       setLoading]     = useState(false)
@@ -32,6 +34,17 @@ export function useInterviewSession() {
   const qTimerRef    = useRef(null)
   const cheatingQueue= useRef([])
   const flushTimer   = useRef(null)
+
+  const jwtToken = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
+  const wsEnabled = Boolean(
+    session?.session_id &&
+    [SESSION_PHASE.ACTIVE, SESSION_PHASE.EVALUATING].includes(phase)
+  )
+  const ws = useInterviewWebSocket({
+    path: session?.session_id ? `/live-interview/ws/${session.session_id}` : null,
+    enabled: wsEnabled,
+    queryToken: jwtToken,
+  })
 
   const questions    = session?.questions || []
   const currentQ     = questions[currentQIdx]
@@ -102,39 +115,66 @@ export function useInterviewSession() {
     setPhase(SESSION_PHASE.EVALUATING)
 
     try {
-      // const { data } = await api.post(`${BASE}/sessions/${session.session_id}/answer`, {
-      //   question_id: currentQ.id,
-      //   answer: answerText || "No answer provided.",
-      //   answer_source: answerSource,
-      //   time_taken_secs: timeTaken,
-      //   reattempted,
-      //   voice_pauses: voicePauses,
-      //   speech_rate_wpm: speechRate,
-      // })
-    const payload = {
-      question_id: currentQ?.id,
-      question_text: currentQ?.text,
-      category: currentQ?.category || "technical",
-      answer: answerText,
-      answer_source: answerSource,
-      time_taken_secs: timeTaken,
-      reattempted,
-      voice_pauses: voicePauses,
-      speech_rate_wpm: speechRate,
-    };
+      const isFollowup = Boolean(activeFollowUp)
 
-    const { data } = await api.post(
-      `${BASE}/sessions/${session.session_id}/answer`,
-      payload
-    );
+      const payload = {
+        question_id: currentQ?.id,
+        question_text: isFollowup ? activeFollowUp : currentQ?.text,
+        category: currentQ?.category || "technical",
+        answer: answerText,
+        answer_source: answerSource,
+        time_taken_secs: timeTaken,
+        reattempted,
+        is_followup: isFollowup,
+        voice_pauses: voicePauses,
+        speech_rate_wpm: speechRate,
+      };
+
+      const data = await ws.sendRequest('submit_answer', payload)
 
       setCurrentEval(data.evaluation || {})
-      setAnswers(prev => [...prev, { ...data, answer: answerText }])
-      setPhase(SESSION_PHASE.FEEDBACK)
+      setAnswers((prev) => {
+        if (isFollowup) {
+          return prev.map((a) =>
+            a.question_id === currentQ?.id
+              ? {
+                  ...a,
+                  answer: `${a.answer}\n\n[Follow-up: ${activeFollowUp}]\n${answerText}`,
+                  evaluation: data.evaluation || a.evaluation,
+                }
+              : a
+          )
+        }
+        return [...prev, { ...data, answer: answerText }]
+      })
+
+      if (data.follow_up_question && !isFollowup) {
+        setActiveFollowUp(data.follow_up_question)
+        setPhase(SESSION_PHASE.ACTIVE)
+      } else {
+        setActiveFollowUp(null)
+        if (isLastQ) {
+          setLoading(true)
+          try {
+            const reportData = await ws.sendRequest('complete_session', { total_time_secs: timeElapsed })
+            setSessionReport(reportData)
+            setPhase(SESSION_PHASE.REPORT)
+          } catch (err) {
+            toast.error('Failed to generate report')
+            setPhase(SESSION_PHASE.ACTIVE)
+          } finally {
+            setLoading(false)
+          }
+        } else {
+          setCurrentQIdx(i => i + 1)
+          setCurrentEval(null)
+          setPhase(SESSION_PHASE.ACTIVE)
+        }
+      }
     } catch (err) {
       toast.error('Evaluation failed'); setPhase(SESSION_PHASE.ACTIVE);
     }
-  }, [currentQ, session, questionTimer, questionStartAt])
+  }, [currentQ, session, questionTimer, questionStartAt, activeFollowUp, isLastQ, timeElapsed, ws, answers])
 
   // ── 5. Cheating Logic ─────────────────────────────────────────────────────
   const recordCheatingEvent = useCallback((event) => {
@@ -160,7 +200,7 @@ export function useInterviewSession() {
 
     for (const ev of events) {
       try {
-        const { data } = await api.post(`${BASE}/sessions/${session.session_id}/cheat`, {
+        const data = await ws.sendRequest('cheat_event', {
           event_type: ev.event_type, severity: ev.severity || 'medium', details: ev.details || ''
         })
 
@@ -177,7 +217,8 @@ export function useInterviewSession() {
         if (data.session_aborted) setPhase(SESSION_PHASE.ABORTED)
       } catch (err) { console.error("Cheat sync failed", err) }
     }
-  }, [session])
+    return () => clearInterval(flushTimer.current)
+  }, [session, ws])
 
   // ── Standard Functions (Create, Start, Next, Complete, Reset) ─────────────
   const createSession = useCallback(async (cfg) => {
@@ -185,14 +226,13 @@ export function useInterviewSession() {
     try {
       // 1. Added a timestamp cache-buster to the URL so the browser ALWAYS fetches fresh data
       const { data } = await api.post(`${BASE}/sessions?t=${Date.now()}`, {
-        job_title: cfg.job_title, difficulty: cfg.difficulty,
-        interview_type: cfg.interview_type, num_questions: cfg.num_questions
+        job_title: cfg.job_title,
+        difficulty: cfg.difficulty,
+        interview_type: cfg.interview_type || 'mixed',
+        num_questions: cfg.num_questions,
+        job_description: cfg.job_description?.trim() || null,
       })
-      // 2. Shuffle the questions array randomly before saving it to state
-      if (data && data.questions) {
-        data.questions = [...data.questions].sort(() => 0.5 - Math.random());
-      }
-      setSession(data); setConfig(cfg); setAnswers([]); setCurrentQIdx(0); setTimeElapsed(0);
+      setSession(data); setConfig(cfg); setAnswers([]); setCurrentQIdx(0); setActiveFollowUp(null); setTimeElapsed(0);
       setCheatingData({ score:0, warning_count:0, events:[] }); setPhase(SESSION_PHASE.BRIEFING);
     } catch (err) { 
       toast.error('Failed to create session') 
@@ -207,7 +247,8 @@ export function useInterviewSession() {
       setCheatingData({ score:0, warning_count:0, events:[] })
       setPhase(SESSION_PHASE.ACTIVE)
     } catch (err) { toast.error('Failed to start session') }
-  }, [session])
+    return () => clearInterval(flushTimer.current)
+  }, [session, ws])
 
   const nextQuestion = useCallback(() => {
     if (isLastQ) completeSession()
@@ -223,14 +264,14 @@ export function useInterviewSession() {
     if (!session?.session_id) return
     setLoading(true)
     try {
-      const { data } = await api.post(`${BASE}/sessions/${session.session_id}/complete`, { total_time_secs: timeElapsed })
+      const data = await ws.sendRequest('complete_session', { total_time_secs: timeElapsed })
       setSessionReport(data); setPhase(SESSION_PHASE.REPORT);
     } catch (err) { toast.error('Failed to generate report') }
     finally { setLoading(false) }
-  }, [session, timeElapsed])
+  }, [session, timeElapsed, ws])
 
   const resetSession = useCallback(() => {
-    setPhase(SESSION_PHASE.SETUP); setSession(null); setAnswers([]);
+    setPhase(SESSION_PHASE.SETUP); setSession(null); setAnswers([]); setActiveFollowUp(null);
     setCurrentQIdx(0); setTimeElapsed(0); setCheatingData({ score:0, warning_count:0, events:[] });
   }, [])
 
@@ -240,9 +281,9 @@ export function useInterviewSession() {
   }, [])
 
   return {
-    phase, session, currentQ, currentQIdx, totalQ, isLastQ,
-    answers, currentEval, cheatingData, sessionReport,
-    loading, timeElapsed, questionTimer,
+    phase, session, config, currentQ, currentQIdx, totalQ, isLastQ,
+    answers, currentEval, activeFollowUp, cheatingData, sessionReport,
+    loading, timeElapsed, questionTimer, wsConnected: ws.connected,
     createSession, startSession, submitAnswer, nextQuestion,
     completeSession, recordCheatingEvent, resetSession, reattemptQuestion, abortSession,
   }

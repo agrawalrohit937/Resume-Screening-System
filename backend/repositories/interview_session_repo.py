@@ -23,7 +23,6 @@ def _session_to_dict(model: InterviewSessionModel) -> Optional[Dict[str, Any]]:
     d = {c.name: getattr(model, c.name) for c in InterviewSessionModel.__table__.columns}
     sess_id = str(d.get("id"))
     d["id"] = sess_id
-    d["_id"] = sess_id
     # Format datetime fields if needed
     for dt_col in ("created_at", "updated_at", "started_at", "completed_at", "expires_at"):
         val = d.get(dt_col)
@@ -38,9 +37,8 @@ class InterviewSessionRepository:
 
     async def create_session(self, data: Dict[str, Any]) -> Dict[str, Any]:
         data = dict(data)
-        sid = str(data.get("_id") or data.get("id") or gen_uuid_str())
+        sid = str(data.get("id") or gen_uuid_str())
         data["id"] = sid
-        data.pop("_id", None)
 
         # Parse datetimes
         for dt_col in ("created_at", "updated_at", "started_at", "completed_at", "expires_at"):
@@ -101,7 +99,30 @@ class InterviewSessionRepository:
                         if isinstance(val, list):
                             current.extend(val)
                         elif isinstance(val, dict):
-                            current.append(val)
+                            if list_field == "answers" and val.get("is_followup"):
+                                qid = val.get("question_id")
+                                idx = next((i for i, a in enumerate(current) if a.get("question_id") == qid), None)
+                                if idx is not None:
+                                    parent = dict(current[idx])
+                                    parent["user_answer"] = (
+                                        f"{parent.get('user_answer', '')}\n\n"
+                                        f"[Follow-up: {val.get('question_text', '')}]\n"
+                                        f"{val.get('user_answer', '')}"
+                                    ).strip()
+                                    for sk in ("ai_score", "relevance_score", "clarity_score", "confidence_score"):
+                                        p_val = parent.get(sk)
+                                        f_val = val.get(sk)
+                                        if p_val is not None and f_val is not None:
+                                            parent[sk] = round((float(p_val) + float(f_val)) / 2, 1)
+                                    parent["time_taken_secs"] = int(parent.get("time_taken_secs", 0) or 0) + int(val.get("time_taken_secs", 0) or 0)
+                                    if val.get("ai_feedback"):
+                                        parent["ai_feedback"] = f"{parent.get('ai_feedback', '')} Follow-up: {val.get('ai_feedback', '')}".strip()
+                                    parent["had_followup"] = True
+                                    current[idx] = parent
+                                else:
+                                    current.append(val)
+                            else:
+                                current.append(val)
                         setattr(obj, list_field, current)
 
                 # Apply attributes

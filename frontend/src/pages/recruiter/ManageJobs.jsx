@@ -40,7 +40,7 @@ import JobDetailsModal from '../../components/recruiter/JobDetailsModal'
 export default function ManageJobs() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const cacheKey = `careershala_recruiter_jobs:${user?.id || user?._id || user?.email || 'anonymous'}`
+  const cacheKey = `careershala_recruiter_jobs:${user?.id || user?.email || 'anonymous'}`
   const hasCachedJobs = useRef(false)
 
   // State

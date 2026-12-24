@@ -374,7 +374,7 @@ export default function TeamManagement() {
                     {members.map((m) => {
                       const roles = m.roles?.length ? m.roles : [m.role]
                       const isOwner = roles.includes('executive') || roles.includes('exec')
-                      const isSelf = m.id === user?.id || m.id === user?._id || m.email === user?.email
+                      const isSelf = m.id === user?.id || m.email === user?.email
                       return (
                         <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="py-4 px-6">
