@@ -72,6 +72,8 @@ const CandidateVoiceOverlay = React.memo(function CandidateVoiceOverlay({
 
   const silenceTimerRef = useRef(null)
   const autoSubmittingRef = useRef(false)
+  const onSubmitRef = useRef(onSubmit)
+  onSubmitRef.current = onSubmit
 
   useEffect(() => {
     clearTimeout(silenceTimerRef.current)
@@ -81,10 +83,10 @@ const CandidateVoiceOverlay = React.memo(function CandidateVoiceOverlay({
     silenceTimerRef.current = setTimeout(() => {
       if (autoSubmittingRef.current) return
       autoSubmittingRef.current = true
-      onSubmit({ answerText: fullSpoken, answerSource: 'spoken' })
+      onSubmitRef.current({ answerText: fullSpoken, answerSource: 'spoken' })
     }, 2400)
     return () => clearTimeout(silenceTimerRef.current)
-  }, [fullSpoken, isSpeaking, loading, onSubmit])
+  }, [fullSpoken, isSpeaking, loading])
 
   useEffect(() => {
     if (!loading) autoSubmittingRef.current = false
