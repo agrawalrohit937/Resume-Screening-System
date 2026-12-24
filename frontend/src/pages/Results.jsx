@@ -171,7 +171,7 @@ export default function Results() {
         const resumes = list?.resumes || []
         const parsed = resumes.find(r => r.status === 'parsed')
         if (parsed && isMounted) {
-          setResumeId(parsed.id || parsed._id)
+          setResumeId(parsed.id)
           setResumeFile({ name: parsed.file_name || parsed.title || 'Profile Resume.pdf', file_url: parsed.file_url })
           setUploadDone(true)
         } else if (isMounted) {
@@ -274,7 +274,7 @@ export default function Results() {
       if (parsed) {
         setUploadProgress(100)
         setUploadStage('Ready!')
-        setResumeId(parsed.id || parsed._id)
+        setResumeId(parsed.id)
         setUploadDone(true)
         toast.success('Resume parsed & ready for ATS evaluation!')
       } else {

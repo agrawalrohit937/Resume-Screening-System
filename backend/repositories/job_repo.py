@@ -22,7 +22,7 @@ def _job_to_dict(job_row: Job) -> dict:
     d = {c.name: getattr(job_row, c.name) for c in Job.__table__.columns}
     job_id = str(d.get("id"))
     d["id"] = job_id
-    d["_id"] = job_id
+    d["id"] = job_id
     # Exclude embeddings from light API payloads if not explicitly needed
     return d
 
@@ -35,7 +35,7 @@ class JobRepository(BaseRepository):
     async def create(self, job_data: dict) -> dict:
         now = datetime.now(timezone.utc)
         data = dict(job_data)
-        j_id = str(data.pop("_id", None) or data.pop("id", None) or gen_uuid_str())
+        j_id = str(data.pop("id", None) or data.pop("id", None) or gen_uuid_str())
 
         job_obj = {
             "id": j_id,
@@ -249,7 +249,7 @@ class JobRepository(BaseRepository):
             row = res.scalar_one_or_none()
             if row:
                 d = {c.name: getattr(row, c.name) for c in CandidateApplication.__table__.columns}
-                d["_id"] = d.get("id")
+                d["id"] = d.get("id")
                 return d
     async def update_candidate_application(self, job_id: str, app_id: str, updates: dict) -> bool:
         if not app_id:
@@ -277,7 +277,7 @@ class JobRepository(BaseRepository):
     async def create_candidate_application(self, app_data: dict) -> dict:
         now = datetime.now(timezone.utc)
         doc = dict(app_data)
-        app_id = doc.pop("_id", None) or doc.get("id") or gen_uuid_str()
+        app_id = doc.pop("id", None) or doc.get("id") or gen_uuid_str()
         valid_cols = {c.name for c in CandidateApplication.__table__.columns}
         filtered = {k: v for k, v in doc.items() if k in valid_cols}
         details = {k: v for k, v in doc.items() if k not in valid_cols}
@@ -292,7 +292,7 @@ class JobRepository(BaseRepository):
             d = {c.name: getattr(inst, c.name) for c in CandidateApplication.__table__.columns}
             if inst.details:
                 d.update(inst.details)
-            d["_id"] = d.get("id")
+            d["id"] = d.get("id")
             return d
 
     async def list_candidate_applications(
@@ -321,7 +321,7 @@ class JobRepository(BaseRepository):
                     d.update(r.details)
                 app_id = str(d.get("id"))
                 d["id"] = app_id
-                d["_id"] = app_id
+                d["id"] = app_id
                 if include_candidate and r.candidate:
                     d["candidate_name"] = r.candidate.full_name or d.get("candidate_name")
                     d["candidate_email"] = r.candidate.email or d.get("candidate_email")
@@ -356,7 +356,7 @@ class JobRepository(BaseRepository):
                     d.update(r.details)
                 app_id = str(d.get("id"))
                 d["id"] = app_id
-                d["_id"] = app_id
+                d["id"] = app_id
                 if include_job and r.job:
                     d["job_title"] = r.job.title or d.get("job_title")
                     d["company_name"] = r.job.company_name or d.get("company_name")
@@ -380,7 +380,7 @@ class JobRepository(BaseRepository):
                 d = {c.name: getattr(r, c.name) for c in CandidateApplication.__table__.columns}
                 app_id = str(d.get("id"))
                 d["id"] = app_id
-                d["_id"] = app_id
+                d["id"] = app_id
                 results.append(d)
             return results
 
@@ -393,7 +393,7 @@ class JobRepository(BaseRepository):
             d = {c.name: getattr(row, c.name) for c in CandidateApplication.__table__.columns}
             app_id = str(d.get("id"))
             d["id"] = app_id
-            d["_id"] = app_id
+            d["id"] = app_id
             return d
 
     async def update_candidate_application_stage(self, application_id: str, new_stage: str) -> bool:

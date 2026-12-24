@@ -67,7 +67,7 @@ class PortfolioEducation(BaseModel):
 class PortfolioProfileModel(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    id: Optional[str] = Field(None, alias="_id")
+    id: Optional[str] = Field(None)
     user_id: str = Field(..., description="ID of the user who owns this portfolio")
     username: str = Field(..., description="Unique slug for public portfolio URL")
     full_name: str
@@ -99,7 +99,7 @@ class PortfolioProfileModel(BaseModel):
 class PortfolioAnalyticsModel(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    id: Optional[str] = Field(None, alias="_id")
+    id: Optional[str] = Field(None)
     username: str = Field(..., description="Unique portfolio username slug")
     total_views: int = 0
     resume_downloads: int = 0

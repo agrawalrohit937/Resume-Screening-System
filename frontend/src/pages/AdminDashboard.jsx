@@ -297,7 +297,7 @@ export default function AdminDashboard() {
   // ── Ticket actions ────────────────────────────────────────────────────────
   const openTicketDetail = async (ticket) => {
     try {
-      const detail = await getAdminTicketDetail(ticket._id)
+      const detail = await getAdminTicketDetail(ticket.id)
       setSelectedTicket(detail)
       setTicketModalOpen(true)
     } catch {
@@ -309,7 +309,7 @@ export default function AdminDashboard() {
     if (!selectedTicket) return
     try {
       setUpdatingTicketStatus(true)
-      const updated = await updateAdminTicketStatus(selectedTicket._id, newStatus)
+      const updated = await updateAdminTicketStatus(selectedTicket.id, newStatus)
       setSelectedTicket(updated)
       toast.success(`Ticket status updated to "${newStatus.replace(/_/g, ' ')}"`)
       loadTickets()
@@ -323,7 +323,7 @@ export default function AdminDashboard() {
   // ── Application actions ───────────────────────────────────────────────────
   const openAppDetail = async (app) => {
     try {
-      const detail = await getAdminApplicationDetail(app._id)
+      const detail = await getAdminApplicationDetail(app.id)
       setSelectedApp(detail)
       setAppNotes(detail.admin_notes || '')
       setAppModalOpen(true)
@@ -336,7 +336,7 @@ export default function AdminDashboard() {
     if (!selectedApp) return
     try {
       setUpdatingAppStatus(true)
-      const updated = await updateAdminApplicationStatus(selectedApp._id, newStatus, appNotes || null)
+      const updated = await updateAdminApplicationStatus(selectedApp.id, newStatus, appNotes || null)
       setSelectedApp(updated)
       toast.success(`Application status updated to "${newStatus}"`)
       loadApplications()
@@ -546,12 +546,12 @@ export default function AdminDashboard() {
                   ) : (
                     tickets.map(ticket => (
                       <tr
-                        key={ticket._id}
+                        key={ticket.id}
                         onClick={() => openTicketDetail(ticket)}
                         className="hover:bg-slate-50/80 cursor-pointer transition-colors"
                       >
                         <td className="px-5 py-3.5">
-                          <span className="text-[11.5px] font-bold text-indigo-600 font-mono">{ticket.ticket_id || ticket._id?.slice(-8)}</span>
+                          <span className="text-[11.5px] font-bold text-indigo-600 font-mono">{ticket.ticket_id?.slice(-8)}</span>
                         </td>
                         <td className="px-5 py-3.5">
                           <p className="text-[12.5px] font-semibold text-slate-900 line-clamp-1 max-w-[280px]">{ticket.subject}</p>
@@ -663,7 +663,7 @@ export default function AdminDashboard() {
                   ) : (
                     applications.map(app => (
                       <tr
-                        key={app._id}
+                        key={app.id}
                         onClick={() => openAppDetail(app)}
                         className="hover:bg-slate-50/80 cursor-pointer transition-colors"
                       >
@@ -734,7 +734,7 @@ export default function AdminDashboard() {
       <DetailModal
         isOpen={ticketModalOpen}
         onClose={() => { setTicketModalOpen(false); setSelectedTicket(null) }}
-        title={`Ticket: ${selectedTicket?.ticket_id || selectedTicket?._id?.slice(-8) || ''}`}
+        title={`Ticket: ${selectedTicket?.ticket_id?.slice(-8) || ''}`}
       >
         {selectedTicket && (
           <div className="space-y-6">

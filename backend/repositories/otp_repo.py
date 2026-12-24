@@ -18,7 +18,7 @@ def _to_model(raw: str) -> OTPModel:
     data = json.loads(raw)
     data["created_at"] = datetime.fromisoformat(data["created_at"])
     data["expires_at"] = datetime.fromisoformat(data["expires_at"])
-    data["_id"] = data["id"]
+    data["id"] = data["id"]
     return OTPModel(**data)
 
 
@@ -53,7 +53,7 @@ class OTPRepository:
         }
         await r.setex(_key("otp", email, purpose), ttl, json.dumps(payload))
 
-        payload.update({"_id": otp_id, "created_at": now, "expires_at": exp})
+        payload.update({"id": otp_id, "created_at": now, "expires_at": exp})
         return OTPModel(**payload)
 
     async def get_latest_active(self, email: str, purpose: OTPPurpose) -> Optional[OTPModel]:

@@ -92,54 +92,56 @@ class CopilotRouter:
                 messages.append({"role": role, "content": content})
         messages.append({"role": "user", "content": message})
 
-        providers = [
-            (
-                "https://api.groq.com/openai/v1/chat/completions",
-                getattr(settings, "GROQ_API_KEY", None),
-                getattr(settings, "GROQ_MODEL", "llama-3.3-70b-versatile"),
-            ),
-            (
-                "https://openrouter.ai/api/v1/chat/completions",
-                getattr(settings, "OPENROUTER_API_KEY", None),
-                "openai/gpt-4o-mini",
-            ),
-        ]
+        from core.llm_client import groq_key_pool
 
-        for url, api_key, model in providers:
-            if not api_key:
-                continue
+        async def _call_tool_planner(url: str, api_key: str, model: str) -> List[NormalizedToolCall]:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    url,
+                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": model,
+                        "messages": messages,
+                        "tools": tool_schemas,
+                        "tool_choice": "auto",
+                        "temperature": 0.0,
+                        "max_tokens": 512,
+                    },
+                )
+                resp.raise_for_status()
+                choices = resp.json().get("choices") or []
+                raw_calls = (choices[0].get("message", {}).get("tool_calls") or []) if choices else []
+                parsed: List[NormalizedToolCall] = []
+                for idx, tc in enumerate(raw_calls[:MAX_TOTAL_TOOL_CALLS]):
+                    fn = tc.get("function") or {}
+                    name = fn.get("name")
+                    if not name:
+                        continue
+                    raw_args = fn.get("arguments") or "{}"
+                    try:
+                        args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                    except (json.JSONDecodeError, TypeError):
+                        args = {}
+                    parsed.append(NormalizedToolCall(id=tc.get("id") or f"tc_{idx + 1}", name=name, args=args))
+                return parsed
+
+        # Primary: Groq with key pool rotation
+        try:
+            groq_model = getattr(settings, "GROQ_MODEL", "llama-3.3-70b-versatile")
+            return await groq_key_pool.execute_async_with_fallback(
+                lambda key: _call_tool_planner("https://api.groq.com/openai/v1/chat/completions", key, groq_model)
+                if key else (_ for _ in ()).throw(RuntimeError("No Groq key"))
+            )
+        except Exception as exc:
+            logger.warning("Groq tool planning failed", error=str(exc))
+
+        # Secondary: OpenRouter fallback
+        openrouter_key = getattr(settings, "OPENROUTER_API_KEY", None)
+        if openrouter_key:
             try:
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.post(
-                        url,
-                        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                        json={
-                            "model": model,
-                            "messages": messages,
-                            "tools": tool_schemas,
-                            "tool_choice": "auto",
-                            "temperature": 0.0,
-                            "max_tokens": 512,
-                        },
-                    )
-                    resp.raise_for_status()
-                    choices = resp.json().get("choices") or []
-                    raw_calls = (choices[0].get("message", {}).get("tool_calls") or []) if choices else []
-                    parsed: List[NormalizedToolCall] = []
-                    for idx, tc in enumerate(raw_calls[:MAX_TOTAL_TOOL_CALLS]):
-                        fn = tc.get("function") or {}
-                        name = fn.get("name")
-                        if not name:
-                            continue
-                        raw_args = fn.get("arguments") or "{}"
-                        try:
-                            args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
-                        except (json.JSONDecodeError, TypeError):
-                            args = {}
-                        parsed.append(NormalizedToolCall(id=tc.get("id") or f"tc_{idx + 1}", name=name, args=args))
-                    return parsed
+                return await _call_tool_planner("https://openrouter.ai/api/v1/chat/completions", openrouter_key, "openai/gpt-4o-mini")
             except Exception as exc:
-                logger.warning("LLM function calling failed", url=url, error=str(exc))
+                logger.warning("OpenRouter tool planning failed", error=str(exc))
 
         return []
 

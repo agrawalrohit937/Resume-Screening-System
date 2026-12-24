@@ -299,7 +299,7 @@ class GetInterviewHistoryTool(BaseTool):
 
             sessions = [
                 {
-                    "id": str(d.get("_id") or d.get("id")),
+                    "id": str(d.get("id") or d.get("id")),
                     "role": d.get("role_title") or d.get("role") or "General Interview",
                     "overall_score": d.get("overall_score") or d.get("score") or 0,
                     "weak_competencies": d.get("weak_areas") or d.get("weaknesses") or [],
@@ -411,7 +411,7 @@ class SearchJobsTool(BaseTool):
         try:
             docs = await _query_records(ctx, "jobs", Job, Job.status.in_(["open", "active", "published"]), limit=15)
             for d in docs:
-                d["_id"] = d.get("id") or d.get("_id")
+                d["id"] = d.get("id") or d.get("id")
 
             q_lower = args.query.lower()
             matching = []
@@ -421,7 +421,7 @@ class SearchJobsTool(BaseTool):
                 company = d.get("company", "Tech Co")
                 if q_lower in title.lower() or any(q_lower in s.lower() for s in skills):
                     matching.append({
-                        "job_id": str(d.get("_id")),
+                        "job_id": str(d.get("id")),
                         "title": title,
                         "company": company,
                         "location": d.get("location", "Remote"),

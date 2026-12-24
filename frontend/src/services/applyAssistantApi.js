@@ -28,11 +28,6 @@ export const applyAssistantApi = {
   getActiveDraft: () =>
     api.get(`${BASE}/active-draft`, { suppressErrorLog: true }).then((r) => r.data),
 
-  // GET returns a PDF file directly — build the URL for an <a>/<iframe> or
-  // trigger a download, rather than parsing it as JSON.
-  previewDraftUrl: (applicationId) =>
-    `${api.defaults.baseURL}${BASE}/draft/${applicationId}/preview`,
-
   // ── UPDATED: No longer requires accessToken ──────────────────────────────
   // The backend handles token management (auto-refresh) internally.
   // If Gmail is not connected, the backend returns HTTP 428 — the frontend
@@ -64,10 +59,6 @@ export const applyAssistantApi = {
    */
   exchangeGmailCode: (code, state) =>
     api.post(`${AUTH}/gmail/callback`, { code, state }).then((r) => r.data),
-
-  /** Disconnect (revoke) the user's Gmail authorization. */
-  disconnectGmail: () =>
-    api.delete(`${AUTH}/gmail/disconnect`).then((r) => r.data),
 };
 
 export default applyAssistantApi;

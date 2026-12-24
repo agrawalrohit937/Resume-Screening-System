@@ -24,7 +24,7 @@ def _user_to_pydantic(user_row: User) -> UserModel:
     d = {c.name: getattr(user_row, c.name) for c in User.__table__.columns if getattr(user_row, c.name) is not None}
     user_id = str(getattr(user_row, "id", None) or d.get("id"))
     d["id"] = user_id
-    d["_id"] = user_id
+    d["id"] = user_id
 
     # Map normalized `subscriptions` relationship back onto response fields
     sub = getattr(user_row, "subscription", None)
@@ -69,7 +69,7 @@ class UserRepository(BaseRepository):
     # ─── Create ───────────────────────────────────────────────────────────────
     async def create(self, user_data: dict) -> UserModel:
         data = dict(user_data)
-        u_id = str(data.pop("_id", None) or data.pop("id", None) or gen_uuid_str())
+        u_id = str(data.pop("id", None) or data.pop("id", None) or gen_uuid_str())
         roles = data.get("roles") or ([data.get("role")] if data.get("role") else ["candidate"])
         if not isinstance(roles, list):
             roles = [str(roles)]

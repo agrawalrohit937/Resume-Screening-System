@@ -18,7 +18,7 @@ def _company_to_dict(row: Company) -> Optional[Dict[str, Any]]:
     d = {c.name: getattr(row, c.name) for c in Company.__table__.columns}
     comp_id = str(d.get("id"))
     d["id"] = comp_id
-    d["_id"] = comp_id
+    d["id"] = comp_id
     return d
 
 

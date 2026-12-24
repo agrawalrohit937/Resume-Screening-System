@@ -51,12 +51,12 @@ class AuditLogRepository(BaseRepository):
         if "tenant_id" not in doc or not doc["tenant_id"]:
             doc["tenant_id"] = "default"
 
-        if "_id" in doc and doc["_id"] is None:
-            doc.pop("_id")
+        if "_id" in doc and doc["id"] is None:
+            doc.pop("id")
         if "id" in doc and doc["id"] is None:
             doc.pop("id")
 
-        log_id = str(doc.get("id") or doc.get("_id") or gen_uuid_str())
+        log_id = str(doc.get("id") or doc.get("id") or gen_uuid_str())
         event_id = str(doc.get("event_id") or f"evt_{log_id[:16]}")
         actor_id = str(doc.get("actor_id") or "system")
         act = doc.get("action")
@@ -91,7 +91,7 @@ class AuditLogRepository(BaseRepository):
             session.add(log_row)
             await session.commit()
 
-        doc["_id"] = log_id
+        doc["id"] = log_id
         doc["id"] = log_id
         doc["event_id"] = event_id
         return AuditLogModel(**doc)

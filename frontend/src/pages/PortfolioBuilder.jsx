@@ -130,7 +130,7 @@ export default function PortfolioBuilder() {
   const [isDeletingRole, setIsDeletingRole] = useState(false);
 
   const [formData, setFormData] = useState({
-    user_id: user?.id || user?._id || 'guest_user',
+    user_id: user?.id || 'guest_user',
     username: user?.username || '',
     full_name: user?.full_name || '',
     email: user?.email || '',
@@ -180,7 +180,7 @@ export default function PortfolioBuilder() {
           }).filter(Boolean);
           return {
             ...p,
-            id: p.id || p._id || `proj_loaded_${i}_${(p.title || 'case').replace(/\s+/g, '_').toLowerCase()}`,
+            id: p.id || `proj_loaded_${i}_${(p.title || 'case').replace(/\s+/g, '_').toLowerCase()}`,
             highlights: rawHighlights,
           };
         });
@@ -218,7 +218,7 @@ export default function PortfolioBuilder() {
     }
   };
 
-  const userId = user?.id || user?._id || null;
+  const userId = user?.id || null;
 
   // Instant Stale-While-Revalidate: read cache immediately if available
   useEffect(() => {
@@ -435,7 +435,7 @@ export default function PortfolioBuilder() {
         ...cleanData,
         username: cleanUsername,
         theme_id: formData.theme_id || 'glassmorphic_pro',
-        user_id: user?.id || user?._id || formData.user_id
+        user_id: user?.id || formData.user_id
       };
 
       const res = await savePortfolio(payload);

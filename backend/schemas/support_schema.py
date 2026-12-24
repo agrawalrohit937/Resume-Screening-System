@@ -35,7 +35,7 @@ class TicketStatusChange(BaseModel):
 
 
 class SupportTicketModel(BaseModel):
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     ticket_id: str
     user_id: str
     email: str

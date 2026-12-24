@@ -20,7 +20,7 @@ def _jd_to_pydantic(row: JobDescription) -> JobDescriptionModel:
     d = {c.name: getattr(row, c.name) for c in JobDescription.__table__.columns}
     jd_id = str(d.get("id"))
     d["id"] = jd_id
-    d["_id"] = jd_id
+    d["id"] = jd_id
     return JobDescriptionModel(**d)
 
 
@@ -28,7 +28,7 @@ def _result_to_pydantic(row: ATSResult) -> ATSResultModel:
     d = {c.name: getattr(row, c.name) for c in ATSResult.__table__.columns}
     res_id = str(d.get("id"))
     d["id"] = res_id
-    d["_id"] = res_id
+    d["id"] = res_id
     return ATSResultModel(**d)
 
 
@@ -37,7 +37,7 @@ class ResultRepository(BaseRepository):
         self.session_factory = session_factory or get_pg_session_factory()
     async def create_job_description(self, jd_data: dict) -> JobDescriptionModel:
         data = dict(jd_data)
-        jd_id = str(data.pop("_id", None) or data.pop("id", None) or gen_uuid_str())
+        jd_id = str(data.pop("id", None) or data.pop("id", None) or gen_uuid_str())
         now = datetime.now(timezone.utc)
         jd_obj = {
             "id": jd_id,
@@ -110,7 +110,7 @@ class ResultRepository(BaseRepository):
                 await session.refresh(existing)
                 return _result_to_pydantic(existing)
             else:
-                new_id = str(data.get("_id") or data.get("id") or gen_uuid_str())
+                new_id = str(data.get("id") or data.get("id") or gen_uuid_str())
                 inst = ATSResult(id=new_id, created_at=now, **vals)
                 session.add(inst)
                 await session.commit()

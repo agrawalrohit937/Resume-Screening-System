@@ -14,7 +14,7 @@ export const resolveJobLogo = (job) => {
 
 export const normalizeJob = (job) => {
   const source = job || {}
-  const rawId = source.id || source._id || `job_${Math.random().toString(36).slice(2, 11)}`
+  const rawId = source.id || `job_${Math.random().toString(36).slice(2, 11)}`
   const applyUrl = source.external_apply_url || null
 
   return {
@@ -71,7 +71,7 @@ export const dedupeCaseInsensitive = (items) => {
 
 export const shareJobListing = async (job) => {
   if (!job) return
-  const jobId = job.id || job._id
+  const jobId = job.id
   const shareUrl = `${window.location.origin}/jobs?jobId=${jobId}`
   const jobTitle = job.title || 'Career Opportunity'
   const companyName = job.company_name || 'CareerShala'

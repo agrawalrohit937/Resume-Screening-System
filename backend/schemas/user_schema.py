@@ -66,7 +66,7 @@ class UserModel(BaseModel):
     """Domain DTO for User."""
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
 
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     email: EmailStr
     hashed_password: Optional[str] = None
     full_name: str

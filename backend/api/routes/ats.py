@@ -27,7 +27,7 @@ from services.parser_service import ParserService
 from services.scoring_engine import score_resume
 from services.skill_ontology import canonicalize_skills
 from services.jd_parser_service import parse_jd_with_groq
-from utils.validators import validate_object_id
+from utils.validators import validate_document_id
 import time
 
 logger = structlog.get_logger(__name__)
@@ -206,7 +206,7 @@ async def match_resume(
             detail="Job description text (or uploaded file) is required and must contain valid text.",
         )
 
-    validate_object_id(resume_id, "resume_id")
+    validate_document_id(resume_id, "resume_id")
 
     resume = await resume_repo.get_by_id_and_user(
         resume_id,
@@ -688,7 +688,7 @@ async def get_ats_result(
     result_repo: ResultRepository = Depends(get_result_repo),
 ):
     """Get full ATS result by ID."""
-    validate_object_id(result_id, "result_id")
+    validate_document_id(result_id, "result_id")
     result = await result_repo.get_result_by_id(result_id)
     if not result or result.user_id != str(current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Result not found.")

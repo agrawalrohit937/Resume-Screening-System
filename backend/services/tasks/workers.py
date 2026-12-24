@@ -187,7 +187,7 @@ async def execute_batch_ats_scoring(
             saved_result = await res_repo.save_result(score_data)
             results.append({
                 "resume_id": str(resume.id),
-                "result_id": str(saved_result.id) if hasattr(saved_result, "id") else str(saved_result.get("_id", "")),
+                "result_id": str(saved_result.id) if hasattr(saved_result, "id") else str(saved_result.get("id", "")),
                 "final_score": score_data.get("final_score"),
                 "math_score": score_data.get("math_score"),
                 "vector_score": score_data.get("vector_score"),

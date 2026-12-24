@@ -40,7 +40,6 @@ from services.multi_tenancy.tenant_context import (
     set_current_tenant_id,
     set_platform_admin,
 )
-from services.multi_tenancy.tenant_repository import TenantScopedDatabase
 
 logger = structlog.get_logger(__name__)
 security = HTTPBearer(auto_error=False)

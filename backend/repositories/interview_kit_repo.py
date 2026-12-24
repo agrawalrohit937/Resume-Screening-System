@@ -17,7 +17,7 @@ def _kit_to_dict(row: InterviewKit) -> Optional[Dict[str, Any]]:
     d = {c.name: getattr(row, c.name) for c in InterviewKit.__table__.columns}
     kit_id = str(d.get("id"))
     d["id"] = kit_id
-    d["_id"] = kit_id
+    d["id"] = kit_id
     return d
 
 
@@ -27,7 +27,7 @@ def _scorecard_to_dict(row: Scorecard) -> Optional[Dict[str, Any]]:
     d = {c.name: getattr(row, c.name) for c in Scorecard.__table__.columns}
     sc_id = str(d.get("id"))
     d["id"] = sc_id
-    d["_id"] = sc_id
+    d["id"] = sc_id
     return d
 
 

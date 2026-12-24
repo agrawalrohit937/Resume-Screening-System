@@ -33,13 +33,6 @@ import toast from 'react-hot-toast'
 import api, { scheduleLiveInterview, scheduleBulkLiveInterviews } from '../../services/api'
 import CustomDropdown from '../common/CustomDropdown'
 
-const INTERVIEW_MODES = [
-  { value: 'mixed', label: 'All-in-One Assessment (5 Resume + 5 JD Balanced)' },
-  { value: 'technical', label: 'Technical Core (Deep Architecture & Code Design)' },
-  { value: 'behavioral', label: 'Behavioral & Leadership (Real-world Scenario Evaluation)' },
-  { value: 'situational', label: 'Situational Judgment (Real-world Problem Solving)' },
-]
-
 const DIFFICULTY_OPTIONS = [
   {
     value: 'easy',
@@ -110,12 +103,12 @@ export default function ScheduleLiveInterviewModal({
     }
     if (initialCandidate) {
       setPipelineCandidates([initialCandidate])
-      setSelectedCandidateIds(new Set([initialCandidate.id || initialCandidate._id || 'cand_0']))
+      setSelectedCandidateIds(new Set([initialCandidate.id || 'cand_0']))
       return
     }
     if (Array.isArray(candidates) && candidates.length > 0) {
       setPipelineCandidates(candidates)
-      setSelectedCandidateIds(new Set(candidates.map((c, i) => c.id || c._id || `cand_${i}`)))
+      setSelectedCandidateIds(new Set(candidates.map((c, i) => c.id || `cand_${i}`)))
       return
     }
 
@@ -131,7 +124,7 @@ export default function ScheduleLiveInterviewModal({
       )
       const finalList = interviewApps.length > 0 ? interviewApps : appsList
       setPipelineCandidates(finalList)
-      setSelectedCandidateIds(new Set(finalList.map((a, i) => a.id || a._id || `cand_${i}`)))
+      setSelectedCandidateIds(new Set(finalList.map((a, i) => a.id || `cand_${i}`)))
     } catch (err) {
       console.warn('Failed to load pipeline candidates for job:', err)
       setPipelineCandidates([])
@@ -236,7 +229,7 @@ export default function ScheduleLiveInterviewModal({
     if (selectedCandidateIds.size === pipelineCandidates.length) {
       setSelectedCandidateIds(new Set())
     } else {
-      setSelectedCandidateIds(new Set(pipelineCandidates.map((c, i) => c.id || c._id || `cand_${i}`)))
+      setSelectedCandidateIds(new Set(pipelineCandidates.map((c, i) => c.id || `cand_${i}`)))
     }
   }
 
@@ -309,7 +302,7 @@ export default function ScheduleLiveInterviewModal({
 
     // Filter active candidates selected by the interviewer
     const chosenCandidates = pipelineCandidates.filter((c, i) =>
-      selectedCandidateIds.has(c.id || c._id || `cand_${i}`)
+      selectedCandidateIds.has(c.id || `cand_${i}`)
     )
 
     if (chosenCandidates.length === 0) {
@@ -335,11 +328,11 @@ export default function ScheduleLiveInterviewModal({
           difficulty: difficulty,
           custom_questions: finalCustomQs,
           expiry_hours: parseInt(expiryHours, 10) || 48,
-          num_questions: 10 + finalCustomQs.length,
+          num_questions: 8 + finalCustomQs.length,
           candidates: chosenCandidates.map((c) => ({
             candidate_name: c.candidate_name || c.name || c.candidate?.name || c.contact?.name || 'Candidate',
             candidate_email: (c.candidate_email || c.email || c.candidate?.email || c.contact?.email || '').trim(),
-            application_id: c.id || c._id || c.application_id || null,
+            application_id: c.id || c.application_id || null,
           })),
         }
 
@@ -361,8 +354,8 @@ export default function ScheduleLiveInterviewModal({
           expiry_hours: parseInt(expiryHours, 10) || 48,
           candidate_email: (cand.candidate_email || cand.email || cand.candidate?.email || '').trim() || null,
           candidate_name: (cand.candidate_name || cand.name || cand.candidate?.name || 'Candidate').trim() || null,
-          application_id: cand.id || cand._id || cand.application_id || applicationId || null,
-          num_questions: 10 + finalCustomQs.length,
+          application_id: cand.id || cand.application_id || applicationId || null,
+          num_questions: 8 + finalCustomQs.length,
         }
 
         const res = await scheduleLiveInterview(singlePayload)
@@ -406,7 +399,7 @@ export default function ScheduleLiveInterviewModal({
                       Schedule Live AI Interview
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      10-Question Personalized Assessment (5 Resume Deep-Dive + 5 JD Core)
+                      Structured 4-Round Assessment (Resume + JD + Scenarios + DSA/Case Study)
                     </p>
                   </div>
                 </div>
@@ -590,7 +583,7 @@ export default function ScheduleLiveInterviewModal({
                       ) : pipelineCandidates.length > 0 ? (
                         <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
                           {pipelineCandidates.map((cand, idx) => {
-                            const cid = cand.id || cand._id || `cand_${idx}`
+                            const cid = cand.id || `cand_${idx}`
                             const isChecked = selectedCandidateIds.has(cid)
                             const cName = cand.candidate_name || cand.name || cand.candidate?.name || 'Candidate'
                             const cEmail = cand.candidate_email || cand.email || cand.candidate?.email || 'No email'
@@ -636,15 +629,15 @@ export default function ScheduleLiveInterviewModal({
                       )}
                     </div>
 
-                    {/* 3. Clean Light Blueprint Card (5 Resume + 5 JD) */}
+                    {/* 3. Clean Light Blueprint Card (4-Round Structured Assessment) */}
                     <div className="p-4 rounded-2xl bg-indigo-50/40 border border-indigo-100 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5 text-indigo-900 font-bold text-xs uppercase tracking-wider">
                           <BrainCircuit size={15} className="text-indigo-600" />
-                          <span>AI Assessment Structure</span>
+                          <span>Structured 4-Round Blueprint</span>
                         </div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                          {10 + customQuestions.length} Questions Total
+                          {8 + customQuestions.length} Questions Total
                         </span>
                       </div>
 
@@ -652,9 +645,9 @@ export default function ScheduleLiveInterviewModal({
                         <div className="p-2.5 rounded-xl bg-white border border-indigo-100 flex items-start gap-2 shadow-2xs">
                           <FileText size={14} className="text-emerald-600 shrink-0 mt-0.5" />
                           <div>
-                            <span className="font-bold text-slate-800 block">5 Resume Deep-Dive Questions</span>
+                            <span className="font-bold text-slate-800 block">Resume &amp; JD Core</span>
                             <span className="text-[11px] text-slate-500">
-                              Past internships, projects, tools & achievements.
+                              Past projects, skills &amp; core role requirements.
                             </span>
                           </div>
                         </div>
@@ -662,43 +655,28 @@ export default function ScheduleLiveInterviewModal({
                         <div className="p-2.5 rounded-xl bg-white border border-indigo-100 flex items-start gap-2 shadow-2xs">
                           <Target size={14} className="text-blue-600 shrink-0 mt-0.5" />
                           <div>
-                            <span className="font-bold text-slate-800 block">5 Job Description Questions</span>
+                            <span className="font-bold text-slate-800 block">Scenarios &amp; DSA Approach</span>
                             <span className="text-[11px] text-slate-500">
-                              Core role requirements & practical scenarios.
+                              Hypothetical problems &amp; optimal complexity (for tech).
                             </span>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* 4. Focus Mode & Deadline */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                          3. Interview Focus Mode
-                        </label>
-                        <CustomDropdown
-                          options={INTERVIEW_MODES}
-                          value={interviewMode}
-                          onChange={setInterviewMode}
-                          className="w-full"
-                          buttonClassName="py-2.5 px-3.5 text-xs font-bold rounded-xl bg-slate-50"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                          Link Expiry / Deadline
-                        </label>
-                        <CustomDropdown
-                          options={EXPIRY_OPTIONS}
-                          value={expiryHours}
-                          onChange={setExpiryHours}
-                          icon={<Clock size={13} className="text-slate-400" />}
-                          className="w-full"
-                          buttonClassName="py-2.5 px-3.5 text-xs font-bold rounded-xl bg-slate-50"
-                        />
-                      </div>
+                    {/* 4. Link Expiry / Deadline */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                        3. Link Expiry / Deadline
+                      </label>
+                      <CustomDropdown
+                        options={EXPIRY_OPTIONS}
+                        value={expiryHours}
+                        onChange={setExpiryHours}
+                        icon={<Clock size={13} className="text-slate-400" />}
+                        className="w-full"
+                        buttonClassName="py-2.5 px-3.5 text-xs font-bold rounded-xl bg-slate-50"
+                      />
                     </div>
 
                     {/* 5. Assessment Difficulty */}

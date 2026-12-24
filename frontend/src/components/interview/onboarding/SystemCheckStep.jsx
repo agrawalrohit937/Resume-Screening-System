@@ -106,7 +106,6 @@ export default function SystemCheckStep({
   cameraError,
   startCamera,
   detectionStatus,
-  fsGate,
   onPrepareAi,
   onBack,
   onComplete,

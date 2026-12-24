@@ -17,7 +17,7 @@ def _invite_to_dict(row: TeamInvite) -> Optional[Dict[str, Any]]:
     d = {c.name: getattr(row, c.name) for c in TeamInvite.__table__.columns}
     inv_id = str(d.get("id"))
     d["id"] = inv_id
-    d["_id"] = inv_id
+    d["id"] = inv_id
     return d
 
 

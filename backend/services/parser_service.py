@@ -10,7 +10,6 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-import httpx
 import structlog
 
 from core.llm_client import groq_key_pool
@@ -34,7 +33,6 @@ from utils.nlp_utils import (
 
 logger = structlog.get_logger(__name__)
 
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_PARSE_MODEL = os.getenv("GROQ_PARSE_MODEL", "openai/gpt-oss-20b")
 PROMPT_VERSION = "v3.2.0-verbatim-skills"
 _PARSED_RESUME_CACHE: Dict[str, Dict[str, Any]] = {}
@@ -176,35 +174,23 @@ async def _parse_resume_with_groq(raw_text: str) -> Tuple[Dict[str, Any], bool]:
     # Send full raw_text directly without any truncation or section limits
     full_prompt_text = raw_text.strip()
 
-    async def _make_request(api_key: Optional[str]) -> Dict[str, Any]:
-        if not api_key:
-            raise RuntimeError("No Groq API keys configured or available in key pool.")
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        payload: Dict[str, Any] = {
-            "model": GROQ_PARSE_MODEL,
-            "messages": [
-                {"role": "system", "content": RESUME_PARSER_PROMPT},
-                {"role": "user", "content": f"Extract structured resume information from the following resume text:\n\n{full_prompt_text}"},
-            ],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.0,
-            "max_tokens": 4000,
-        }
-        if GROQ_PARSE_MODEL.startswith("openai/gpt-oss"):
-            payload["reasoning_effort"] = "low"
-
-        async with httpx.AsyncClient(timeout=40.0) as client:
-            resp = await client.post(GROQ_URL, json=payload, headers=headers)
-            if resp.status_code != 200:
-                raise RuntimeError(f"Groq API returned HTTP {resp.status_code}: {resp.text}")
-            content = resp.json()["choices"][0]["message"]["content"]
-            return json.loads(content)
-
     last_error: Optional[Exception] = None
     # 2 attempts retry loop on invalid JSON or network/model failure
     for attempt in range(2):
         try:
-            result = await groq_key_pool.execute_async_with_fallback(_make_request)
+            content = await groq_key_pool.chat_completion(
+                messages=[
+                    {"role": "system", "content": RESUME_PARSER_PROMPT},
+                    {"role": "user", "content": f"Extract structured resume information from the following resume text:\n\n{full_prompt_text}"},
+                ],
+                model=GROQ_PARSE_MODEL,
+                temperature=0.0,
+                max_tokens=4000,
+                timeout=40.0,
+                response_format={"type": "json_object"},
+                reasoning_effort="low" if GROQ_PARSE_MODEL.startswith("openai/gpt-oss") else None,
+            )
+            result = json.loads(content)
             if isinstance(result, dict) and result:
                 if len(_PARSED_RESUME_CACHE) >= _MAX_CACHE_SIZE:
                     _PARSED_RESUME_CACHE.pop(next(iter(_PARSED_RESUME_CACHE)))

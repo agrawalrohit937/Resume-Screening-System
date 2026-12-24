@@ -9,7 +9,6 @@ import json
 import os
 import re
 from typing import List, Optional, Dict, Any, Tuple
-import httpx
 import structlog
 
 from core.llm_client import groq_key_pool
@@ -20,7 +19,6 @@ PROMPT_VERSION = "2.4.0-hard-soft-grounded"
 _JD_CACHE: Dict[str, Dict[str, Any]] = {}
 _MAX_CACHE_SIZE = 500
 
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = os.getenv("GROQ_JD_MODEL", "openai/gpt-oss-20b")
 
 # Pure adjectives, personality traits, and generic buzzwords that must NEVER be treated as hard skills
@@ -221,37 +219,20 @@ async def parse_jd_with_groq(jd_text: str, db: Optional[Any] = None) -> Dict[str
 
     structured_user_prompt = f"Analyze these Job Description specifications and extract candidate requirements:\n\n{content_for_llm}"
 
-    async def _make_request(api_key: Optional[str]) -> Dict[str, Any]:
-        if not api_key:
-            raise RuntimeError("No Groq API key available for JD parsing.")
-
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        }
-        payload = {
-            "model": GROQ_MODEL,
-            "messages": [
+    try:
+        content = await groq_key_pool.chat_completion(
+            messages=[
                 {"role": "system", "content": JD_PARSER_SYSTEM_PROMPT},
                 {"role": "user", "content": structured_user_prompt},
             ],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.0,
-            "max_tokens": 1500,
-        }
-        if GROQ_MODEL.startswith("openai/gpt-oss"):
-            payload["reasoning_effort"] = "low"
-
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(GROQ_URL, json=payload, headers=headers)
-            if response.status_code != 200:
-                raise RuntimeError(f"Groq API returned HTTP {response.status_code}: {response.text}")
-            data = response.json()
-            content = data["choices"][0]["message"]["content"]
-            return json.loads(content)
-
-    try:
-        raw_result = await groq_key_pool.execute_async_with_fallback(_make_request)
+            model=GROQ_MODEL,
+            temperature=0.0,
+            max_tokens=1500,
+            timeout=10.0,
+            response_format={"type": "json_object"},
+            reasoning_effort="low" if GROQ_MODEL.startswith("openai/gpt-oss") else None,
+        )
+        raw_result = json.loads(content)
         if isinstance(raw_result, dict) and raw_result:
             raw_must = [str(s).strip() for s in (raw_result.get("must_have_skills") or raw_result.get("required_skills") or []) if str(s).strip()]
             raw_nice = [str(s).strip() for s in (raw_result.get("nice_to_have_skills") or []) if str(s).strip()]

@@ -27,9 +27,6 @@ import {
   Search,
   Layers,
   Zap,
-  Award,
-  Activity,
-  CheckCircle,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { SkillBreakdownBars, QuestionScoreStrip } from '../Charts'

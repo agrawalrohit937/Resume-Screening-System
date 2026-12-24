@@ -85,7 +85,7 @@ class ParsedResumeData(BaseModel):
 
 
 class ResumeModel(BaseModel):
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     user_id: str
     tenant_id: str = Field(default="default", description="Multi-tenant organization partition identifier")
     filename: str = "resume.pdf"

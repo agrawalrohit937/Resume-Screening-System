@@ -16,14 +16,12 @@ import hashlib
 import json
 import os
 from typing import Any, Dict, List, Optional
-import httpx
 import structlog
 
 from core.llm_client import groq_key_pool
 
 logger = structlog.get_logger(__name__)
 
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_FEEDBACK_MODEL = os.getenv("GROQ_FEEDBACK_MODEL", "openai/gpt-oss-20b")
 _FEEDBACK_CACHE: Dict[str, List[str]] = {}
 _MAX_CACHE_SIZE = 500
@@ -123,40 +121,23 @@ async def generate_ats_feedback_with_groq(
             f"Provide exactly 3 to 4 actionable suggestions in JSON."
         )
 
-        async def _call_groq(api_key: Optional[str]) -> List[str]:
-            if not api_key:
-                raise RuntimeError("No Groq API key available")
-
-            headers = {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            }
-            payload: Dict[str, Any] = {
-                "model": GROQ_FEEDBACK_MODEL,
-                "messages": [
-                    {"role": "system", "content": ATS_FEEDBACK_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_content},
-                ],
-                "response_format": {"type": "json_object"},
-                "temperature": 0.2,
-                "max_tokens": 450,
-            }
-            if GROQ_FEEDBACK_MODEL.startswith("openai/gpt-oss"):
-                payload["reasoning_effort"] = "low"
-
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(GROQ_URL, json=payload, headers=headers)
-                if resp.status_code != 200:
-                    raise RuntimeError(f"Groq API returned HTTP {resp.status_code}: {resp.text}")
-
-                content = resp.json()["choices"][0]["message"]["content"]
-                parsed = json.loads(content)
-                suggestions = parsed.get("suggestions", [])
-                if isinstance(suggestions, list) and suggestions:
-                    return [str(s).strip() for s in suggestions if str(s).strip()]
-                raise ValueError("Groq returned empty or malformed suggestions list")
-
-        llm_suggestions = await groq_key_pool.execute_async_with_fallback(_call_groq)
+        content = await groq_key_pool.chat_completion(
+            messages=[
+                {"role": "system", "content": ATS_FEEDBACK_SYSTEM_PROMPT},
+                {"role": "user", "content": user_content},
+            ],
+            model=GROQ_FEEDBACK_MODEL,
+            temperature=0.2,
+            max_tokens=450,
+            timeout=8.0,
+            response_format={"type": "json_object"},
+            reasoning_effort="low" if GROQ_FEEDBACK_MODEL.startswith("openai/gpt-oss") else None,
+        )
+        parsed = json.loads(content)
+        suggestions = parsed.get("suggestions", [])
+        if not isinstance(suggestions, list) or not suggestions:
+            raise ValueError("Groq returned empty or malformed suggestions list")
+        llm_suggestions = [str(s).strip() for s in suggestions if str(s).strip()]
 
         if llm_suggestions and len(llm_suggestions) >= 2:
             # Update cache

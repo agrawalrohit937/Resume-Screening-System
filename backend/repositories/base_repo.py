@@ -37,9 +37,8 @@ class BaseRepository:
         else:
             return doc
 
-        record_id = d.get("id") or d.get("_id")
+        record_id = d.get("id")
         if record_id is not None:
             d["id"] = str(record_id)
-            d["_id"] = str(record_id)
         return d
 

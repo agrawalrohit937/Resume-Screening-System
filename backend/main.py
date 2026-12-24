@@ -37,6 +37,7 @@ from api.routes import (
     apply_assistant,
     ats,
     auth,
+    b2b_interview,
     careers,
     certificates,
     company,
@@ -270,6 +271,7 @@ def create_application() -> FastAPI:
     # Interview Simulation & Analytics
     app.include_router(interview_ai.router, prefix=f"{p}/interview", tags=["AI Interview"])
     app.include_router(live_interview.router, prefix=f"{p}/live-interview", tags=["Live Interview"])
+    app.include_router(b2b_interview.router, prefix=f"{p}/live-interview", tags=["B2B Live Interview"])
 
     # AI Assistants & Integrations
     app.include_router(copilot.router, prefix=f"{p}/copilot", tags=["AI Copilot"])

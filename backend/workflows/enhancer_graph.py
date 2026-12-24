@@ -240,42 +240,34 @@ Output ONLY valid JSON matching this exact schema:
     except Exception as e:
         logger.warning("Gemini LLM enhancement failed, triggering Groq LLM failover...", error=str(e))
         
-        async def _enhance_with_groq(api_key: str):
-            from groq import AsyncGroq
-            client = AsyncGroq(api_key=api_key)
-            
-            # Use gpt-oss-120b or gpt-oss-20b which are verified available on this Groq account
-            models_to_try = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+        try:
             last_err = None
-            
-            for m in models_to_try:
+            for m in ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]:
                 try:
-                    chat_completion = await client.chat.completions.create(
+                    content = await groq_key_pool.chat_completion(
                         messages=[
                             {
                                 "role": "system",
-                                "content": "You are an Expert ATS Resume Optimizer. You MUST output ONLY valid JSON matching the exact schema provided in the prompt without markdown wrappings."
+                                "content": "You are an Expert ATS Resume Optimizer. You MUST output ONLY valid JSON matching the exact schema provided in the prompt without markdown wrappings.",
                             },
-                            {"role": "user", "content": prompt_text}
+                            {"role": "user", "content": prompt_text},
                         ],
                         model=m,
                         response_format={"type": "json_object"},
                         temperature=0.2,
+                        max_tokens=4000,
+                        timeout=45.0,
                     )
-                    content = chat_completion.choices[0].message.content
                     parsed = parse_llm_json(content, default=None)
                     if isinstance(parsed, dict) and parsed:
                         logger.info("Successfully enhanced resume using Groq model", model=m)
-                        return parsed
+                        enhanced_dict = parsed
+                        break
                 except Exception as model_err:
                     last_err = model_err
                     logger.warning("Groq model attempt failed, trying next fallback...", model=m, error=str(model_err))
-                    continue
-            
-            raise ValueError(f"Could not parse valid JSON from Groq enhancement response: {last_err}")
-
-        try:
-            enhanced_dict = await groq_key_pool.execute_async_with_fallback(_enhance_with_groq)
+            if not enhanced_dict:
+                raise ValueError(f"Could not parse valid JSON from Groq enhancement response: {last_err}")
             logger.info("Successfully enhanced resume using Groq fallback")
         except Exception as groq_err:
             logger.error("Both Gemini and Groq enhancement attempts failed", groq_error=str(groq_err), gemini_error=str(e))

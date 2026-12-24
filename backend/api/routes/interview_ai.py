@@ -10,14 +10,12 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from sqlalchemy.ext.asyncio import AsyncSession
-from api.deps import get_current_user, get_resume_repo, get_db, get_interview_service
+from api.deps import get_current_user, get_resume_repo, get_interview_service
 
 from schemas.resume_schema import ResumeStatus
 from schemas.user_schema import UserModel
 from repositories.resume_repo import ResumeRepository
 from services.ai_interview_service import AIInterviewService
-from services.cheating_service import CheatingDetectionService
 from services.gamification_service import GamificationService
 
 logger = structlog.get_logger(__name__)
@@ -26,7 +24,6 @@ ai_router = APIRouter(prefix="/ai", tags=["AI Interview"])
 
 # ─── Singletons ───────────────────────────────────────────────────────────────
 _ai_interview_svc = AIInterviewService()
-_cheating_svc = CheatingDetectionService()
 
 
 def get_gamification_service() -> GamificationService:
@@ -56,11 +53,6 @@ class AnswerFeedbackRequest(BaseModel):
     question_type: str = "technical"
     difficulty: str = "medium"
     time_taken_seconds: Optional[int] = None
-
-
-class CheatingReportRequest(BaseModel):
-    session_id: str
-    events: List[dict] = []
 
 
 class InterviewCompleteRequest(BaseModel):
@@ -165,45 +157,6 @@ async def evaluate_answer(
         feedback["bonus_points"] = 0
 
     return feedback
-
-
-# ─── POST /interview/cheating/report ─────────────────────────────────────────
-@ai_router.post("/cheating/report")
-async def submit_cheating_report(
-    payload: CheatingReportRequest,
-    current_user: UserModel = Depends(get_current_user),
-    session: Optional[AsyncSession] = Depends(get_db),
-):
-    """Submit cheating events and receive a risk assessment."""
-    report = _cheating_svc.analyze_session(payload.session_id, payload.events)
-
-    # Persist report directly to interview session in PostgreSQL
-    from sqlalchemy import update
-    from models.tables import InterviewSessionModel
-    from config.db import get_pg_session_factory
-    events_dump = [e.model_dump() if hasattr(e, "model_dump") else e for e in payload.events]
-    c_score = getattr(report, "cheating_score", 0)
-
-    async def _update_sess(sess):
-        stmt = (
-            update(InterviewSessionModel)
-            .where(InterviewSessionModel.id == str(payload.session_id))
-            .values(
-                cheating_events=events_dump,
-                cheating_score=c_score,
-                updated_at=datetime.now(timezone.utc),
-            )
-        )
-        await sess.execute(stmt)
-        await sess.commit()
-
-    if hasattr(session, "execute"):
-        await _update_sess(session)
-    else:
-        async with get_pg_session_factory()() as sess:
-            await _update_sess(sess)
-
-    return report.model_dump()
 
 
 # ─── POST /interview/complete ─────────────────────────────────────────────────

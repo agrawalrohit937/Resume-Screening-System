@@ -12,7 +12,7 @@ class CopilotSessionModel(BaseModel):
     Represents an ongoing or archived conversation thread.
     Scoped strictly by tenant_id + user_id.
     """
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     tenant_id: str = Field(default="default", description="Multi-tenant organization partition identifier")
     user_id: str = Field(..., description="Owner user ID")
     title: str = Field(default="New Conversation", description="Thread title, LLM-generated or user edited")
@@ -36,7 +36,7 @@ class CopilotMessageModel(BaseModel):
     """
     A single conversational turn (user prompt, assistant answer, or tool execution).
     """
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     session_id: str = Field(..., description="ID of parent copilot_sessions record")
     tenant_id: str = Field(default="default", description="Multi-tenant organization identifier")
     user_id: str = Field(..., description="User ID for audit and ownership checks")
@@ -65,7 +65,7 @@ class CopilotMemoryModel(BaseModel):
     Durable user facts learned by the copilot (e.g. goals, preferences, deadlines).
     Max 40 entries per user with LRU eviction.
     """
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     tenant_id: str = Field(default="default", description="Multi-tenant organization identifier")
     user_id: str = Field(..., description="User ID owning this memory fact")
     key: str = Field(..., description="Normalized memory key / aspect identifier")
@@ -116,7 +116,7 @@ class CopilotChunkModel(BaseModel):
     Stored document chunk in Database `copilot_chunks`.
     Scoped strictly by `tenant_id` and `user_id`.
     """
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     tenant_id: str = Field(..., description="Multi-tenant boundary identifier")
     user_id: str = Field(..., description="User boundary or 'system' for global documents")
     source_type: Literal["resume", "job_description", "interview_transcript", "help_doc"] = Field(...)

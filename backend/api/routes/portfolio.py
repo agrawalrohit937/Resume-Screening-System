@@ -45,7 +45,7 @@ router = APIRouter(tags=["Portfolio Generator"])
 
 
 def _authenticated_user_id(current_user) -> str:
-    return str(getattr(current_user, "id", None) or current_user["_id"])
+    return str(getattr(current_user, "id", None) or current_user["id"])
 
 
 # ─── Helper to optionally get current user ID ─────────────────────────────────
@@ -217,29 +217,16 @@ async def enhance_portfolio_content(req: EnhanceRequest):
 
     enhanced = None
     try:
-        async def _call_groq_enhancer(key: Optional[str]) -> Optional[str]:
-            headers = {
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json"
-            }
-            payload = {
-                "model": "openai/gpt-oss-120b",
-                "messages": [
-
-                    {"role": "system", "content": "You are a professional software engineering portfolio copywriter."},
-                    {"role": "user", "content": prompt}
-                ],
-                "temperature": 0.4,
-                "max_tokens": 250
-            }
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                resp = await client.post("https://api.groq.com/openai/v1/chat/completions", json=payload, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    return data["choices"][0]["message"]["content"].strip()
-                return None
-
-        enhanced = await groq_key_pool.execute_async_with_fallback(_call_groq_enhancer)
+        enhanced = await groq_key_pool.chat_completion(
+            messages=[
+                {"role": "system", "content": "You are a professional software engineering portfolio copywriter."},
+                {"role": "user", "content": prompt},
+            ],
+            model="openai/gpt-oss-120b",
+            temperature=0.4,
+            max_tokens=250,
+            timeout=15.0,
+        )
     except Exception as err:
         logger.warning("Groq content enhancer fallback triggered", error=str(err))
 
@@ -293,7 +280,7 @@ async def check_slug_availability(
 
     if existing_profile:
         profile_uid = str(existing_profile.get("user_id", ""))
-        if user_id and (profile_uid == str(user_id) or str(existing_profile.get("_id")) == str(user_id)):
+        if user_id and (profile_uid == str(user_id) or str(existing_profile.get("id")) == str(user_id)):
             return {
                 "status": "success",
                 "available": True,
@@ -309,7 +296,7 @@ async def check_slug_availability(
     existing_user = await user_repo.get_by_portfolio_slug(clean_slug)
 
     if existing_user:
-        user_uid = str(getattr(existing_user, "id", None) or (existing_user.get("_id") or existing_user.get("id") if isinstance(existing_user, dict) else ""))
+        user_uid = str(getattr(existing_user, "id", None) or (existing_user.get("id") or existing_user.get("id") if isinstance(existing_user, dict) else ""))
         if user_id and user_uid == str(user_id):
             return {
                 "status": "success",
@@ -359,7 +346,7 @@ async def save_portfolio(
             )
 
     profile_dict = profile.model_dump(by_alias=True, exclude_unset=True)
-    profile_dict.pop("_id", None)
+    profile_dict.pop("id", None)
     profile_dict.pop("id", None)
     profile_dict["username"] = clean_username
     if uid:
@@ -457,7 +444,7 @@ async def get_public_portfolio(username: str, portfolio_repo: PortfolioRepositor
             detail="Portfolio not found or is currently private."
         )
 
-    doc["_id"] = str(doc.get("_id", ""))
+    doc["id"] = str(doc.get("id", ""))
     doc["email"] = "protected@careershal.internal"
     if not doc.get("show_resume_publicly"):
         doc["resume_file_url"] = ""

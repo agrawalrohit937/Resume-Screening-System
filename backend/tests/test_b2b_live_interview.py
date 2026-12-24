@@ -14,13 +14,13 @@ from datetime import datetime, timezone, timedelta
 from unittest.mock import AsyncMock, MagicMock
 import uuid
 
-from services.live_interview_service import LiveInterviewService
+from services.b2b_interview_service import B2BInterviewService
+from services.interview_prompts import build_live_interview_prompt
+from services.live_interview_service import generate_ai_questions
 
 
 @pytest.mark.asyncio
 async def test_prompt_incorporates_full_jd_and_custom_questions():
-    service = LiveInterviewService()
-
     full_jd = (
         "We are looking for a Senior Distributed Systems Engineer with deep expertise in "
         "Kubernetes, Go, Kafka streaming architectures, and high-throughput low-latency microservices. "
@@ -31,7 +31,7 @@ async def test_prompt_incorporates_full_jd_and_custom_questions():
         "Describe your experience debugging a deadlocked goroutine in production.",
     ]
 
-    prompt = service._build_live_interview_prompt(
+    prompt = build_live_interview_prompt(
         job_title="Senior Distributed Systems Engineer",
         interview_type="mixed",
         difficulty="hard",
@@ -51,13 +51,16 @@ async def test_prompt_incorporates_full_jd_and_custom_questions():
 
 
 @pytest.mark.asyncio
-async def test_generate_ai_questions_prepends_custom_questions():
-    service = LiveInterviewService()
+async def test_generate_ai_questions_prepends_custom_questions(monkeypatch):
+    monkeypatch.setattr(
+        "services.live_interview_service._ai_svc._call_llm",
+        AsyncMock(return_value='{"questions": [{"question": "Explain PostgreSQL MVCC.", "category": "JD & Core Role", "type": "technical", "ideal_answer": "Snapshot isolation.", "time_limit_seconds": 120}]}'),
+    )
 
     custom_questions = [
         "What is your strategy for live zero-downtime database migrations?",
     ]
-    questions = await service._generate_ai_questions(
+    questions = await generate_ai_questions(
         job_title="Staff Engineer",
         difficulty="hard",
         interview_type="technical",
@@ -74,7 +77,11 @@ async def test_generate_ai_questions_prepends_custom_questions():
 
 
 @pytest.mark.asyncio
-async def test_b2b_service_lifecycle():
+async def test_b2b_service_lifecycle(monkeypatch):
+    monkeypatch.setattr(
+        "services.live_interview_service._ai_svc._call_llm",
+        AsyncMock(return_value='{"questions": [{"question": "How do you scale FastAPI with Redis?", "category": "JD & Core Role", "type": "technical", "ideal_answer": "Async workers.", "time_limit_seconds": 120}]}'),
+    )
     sessions_store = {}
     apps_store = {}
 
@@ -128,7 +135,7 @@ async def test_b2b_service_lifecycle():
     mock_app_repo.update_fields = AsyncMock(side_effect=mock_app_update_fields)
     mock_app_repo.find_by_id = AsyncMock(side_effect=mock_app_find_by_id)
 
-    service = LiveInterviewService(repo=mock_repo, app_repo=mock_app_repo)
+    service = B2BInterviewService(repo=mock_repo, app_repo=mock_app_repo)
 
     # 1. Schedule Employer Session
     app_id = str(uuid.uuid4().hex)
@@ -243,7 +250,7 @@ async def test_magic_token_expiry():
     past_time = datetime.now(timezone.utc) - timedelta(hours=2)
     doc_id = str(uuid.uuid4().hex)
     expired_doc = {
-        "_id": doc_id,
+        "id": doc_id,
         "magic_token": "expired_magic_tok_123",
         "is_employer_scheduled": True,
         "expires_at": past_time,
@@ -256,7 +263,7 @@ async def test_magic_token_expiry():
     mock_repo = MagicMock()
     mock_repo.get_by_magic_token = AsyncMock(return_value=expired_doc)
 
-    service = LiveInterviewService(repo=mock_repo)
+    service = B2BInterviewService(repo=mock_repo)
 
     # get_session_by_magic_token should return is_expired=True
     res = await service.get_session_by_magic_token("expired_magic_tok_123")

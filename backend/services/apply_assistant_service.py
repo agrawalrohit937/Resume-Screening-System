@@ -254,7 +254,7 @@ class ApplyAssistantService:
             "missing_keywords": ats_result.get("missing_keywords", []),
         }
 
-        app_id = str(application.get("_id") or application.get("id") or "")
+        app_id = str(application.get("id") or application.get("id") or "")
         saved = await self.repo.save_generated_draft(
             app_id,
             user_id=user_id,

@@ -49,7 +49,7 @@ class AuditResourceType(str, Enum):
 
 
 class AuditLogModel(BaseModel):
-    id: Optional[str] = Field(default=None, alias="_id")
+    id: Optional[str] = Field(default=None)
     event_id: str = Field(default_factory=lambda: f"evt_{uuid4().hex[:16]}")
     tenant_id: str = "default"
     actor_id: str = "system"

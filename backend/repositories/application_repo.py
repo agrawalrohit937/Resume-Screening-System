@@ -21,7 +21,7 @@ def _app_to_dict(row: JobApplication) -> Optional[dict]:
     d = {c.name: getattr(row, c.name) for c in JobApplication.__table__.columns}
     app_id = str(d.get("id"))
     d["id"] = app_id
-    d["_id"] = app_id
+    d["id"] = app_id
     return d
 
 

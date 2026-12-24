@@ -9,6 +9,7 @@ Provides thread-safe round-robin key rotation and fallback logic for:
 import threading
 import asyncio
 import time
+import httpx
 import structlog
 from typing import List, Optional, Callable, Any, Awaitable
 from langchain_groq import ChatGroq
@@ -16,6 +17,8 @@ from google import genai
 from core.config import settings
 
 logger = structlog.get_logger(__name__)
+
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 class GroqKeyPool:
@@ -87,6 +90,47 @@ class GroqKeyPool:
         logger.error("All Groq API keys in pool failed or rate-limited.", total_keys=len(keys))
         if last_exception:
             raise last_exception
+
+    async def chat_completion(
+        self,
+        messages: List[dict],
+        model: str = "openai/gpt-oss-120b",
+        temperature: float = 0.3,
+        max_tokens: int = 1000,
+        timeout: float = 25.0,
+        response_format: Optional[dict] = None,
+        reasoning_effort: Optional[str] = None,
+    ) -> str:
+        """Execute a Groq chat completion with automatic key rotation on rate limits."""
+        payload: dict = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if response_format is not None:
+            payload["response_format"] = response_format
+        if reasoning_effort is not None:
+            payload["reasoning_effort"] = reasoning_effort
+
+        async def _make_request(key: Optional[str]) -> str:
+            if not key:
+                raise RuntimeError("GROQ_API_KEY not configured")
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.post(
+                    GROQ_CHAT_URL,
+                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                    json=payload,
+                )
+                if resp.status_code != 200:
+                    raise RuntimeError(f"Groq HTTP {resp.status_code}: {resp.text}")
+                data = resp.json()
+                choices = data.get("choices")
+                if not choices:
+                    raise ValueError(f"Groq invalid response: {data}")
+                return choices[0]["message"]["content"].strip()
+
+        return await self.execute_async_with_fallback(_make_request)
 
 
 class GeminiKeyPool:

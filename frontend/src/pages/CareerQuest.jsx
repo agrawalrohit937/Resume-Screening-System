@@ -16,7 +16,7 @@ import Leaderboard from '../components/gamification/Leaderboard'
 
 export default function CareerQuest() {
   const { user } = useAuth()
-  const cacheKey = `careershala_gamification_v2:${user?.id || user?._id || user?.email || 'anonymous'}`
+  const cacheKey = `careershala_gamification_v2:${user?.id || user?.email || 'anonymous'}`
   const [activeTab, setActiveTab] = useState(0) // 0 Path · 1 Achievements · 2 Leaderboard
 
   const [profile, setProfile] = useState(null)
@@ -107,7 +107,7 @@ export default function CareerQuest() {
   }, [activeTab, leaderboard])
 
   const earnedBadges = profile?.badges || []
-  const currentUserId = user?.id || user?._id
+  const currentUserId = user?.id
 
   const handleRewardClaimed = async () => {
     try {

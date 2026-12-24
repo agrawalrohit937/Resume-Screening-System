@@ -107,7 +107,7 @@ async def _do_issue(
 
     # Mark previously-issued certificate as superseded so the new credential is primary
     if existing_cert:
-        old_id = str(existing_cert.get("id") or existing_cert.get("_id"))
+        old_id = str(existing_cert.get("id") or existing_cert.get("id"))
         if old_id != record.id:
             try:
                 await cert_repo.supersede(old_id, record.id)

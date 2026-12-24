@@ -35,7 +35,7 @@ from repositories.user_repo import UserRepository
 from services.parser_service import ParserService
 from services.cloudinary_service import upload_resume, delete_file as cloudinary_delete, generate_signed_resume_url, extract_public_id_from_url
 from utils.file_utils import validate_and_save_file, delete_file, sanitize_filename
-from utils.validators import validate_object_id
+from utils.validators import validate_document_id
 
 
 logger = structlog.get_logger(__name__)
@@ -164,7 +164,7 @@ async def upload_resume_endpoint(
     }
 
     # Set previous resumes to non-primary and create new resume document
-    resume_data.pop("_id", None)
+    resume_data.pop("id", None)
     resume = await resume_repo.create(resume_data)
     await resume_repo.set_primary_resume(user_id_str, str(resume.id))
 
@@ -263,7 +263,7 @@ async def get_resume(
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
     """Get a specific resume by ID."""
-    validate_object_id(resume_id, "resume_id")
+    validate_document_id(resume_id, "resume_id")
     resume = await resume_repo.get_by_id_and_user(resume_id, str(current_user.id))
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
@@ -279,7 +279,7 @@ async def update_resume(
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
     """Update resume tags or mark as primary."""
-    validate_object_id(resume_id, "resume_id")
+    validate_document_id(resume_id, "resume_id")
     resume = await resume_repo.get_by_id_and_user(resume_id, str(current_user.id))
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
@@ -301,7 +301,7 @@ async def reparse_resume(
     parser: ParserService = Depends(get_parser_service),
 ):
     """Re-trigger parsing for an existing resume."""
-    validate_object_id(resume_id, "resume_id")
+    validate_document_id(resume_id, "resume_id")
     resume = await resume_repo.get_by_id_and_user(resume_id, str(current_user.id))
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
@@ -337,7 +337,7 @@ async def delete_resume(
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
     """Delete a resume — removes Cloudinary asset first, then database document."""
-    validate_object_id(resume_id, "resume_id")
+    validate_document_id(resume_id, "resume_id")
     resume = await resume_repo.get_by_id_and_user(resume_id, str(current_user.id))
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
@@ -396,7 +396,7 @@ async def preview_resume_by_id(
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
     """Preview resume PDF directly by resume ID."""
-    validate_object_id(resume_id, "resume_id")
+    validate_document_id(resume_id, "resume_id")
     resume = await resume_repo.get_by_id(resume_id)
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")

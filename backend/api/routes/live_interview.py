@@ -1,158 +1,73 @@
-"""
-
-Live Interview Routes
-
-POST /live-interview/sessions              — create session
-
-POST /live-interview/sessions/{id}/start   — start
-
-POST /live-interview/sessions/{id}/answer  — submit answer + evaluate
-
-POST /live-interview/sessions/{id}/cheat   — record cheating event
-
-POST /live-interview/sessions/{id}/complete — finalize + generate report
-
-GET  /live-interview/sessions/{id}         — fetch session
-
-GET  /live-interview/history               — user history
-
-"""
-
+"""Candidate Live Interview Routes — JD extraction, practice sessions, history & WebSocket channel."""
+import io
+from datetime import datetime, timezone
 from typing import List, Optional
 
-from datetime import datetime, timezone
-
-
 import structlog
-
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
-
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
 
-
 from api.deps import get_current_user, get_resume_repo
-
-from schemas.user_schema import UserModel, UserRole
-
+from repositories.resume_repo import ResumeRepository
+from schemas.user_schema import UserModel
+from services.evaluation_service import EvaluationService
+from services.interview_graph import run_interview_turn
 from services.live_interview_service import LiveInterviewService
 
-from services.evaluation_service import EvaluationService
-
-from services.gamification_service import GamificationService
-
-from repositories.resume_repo import ResumeRepository
-from repositories.job_repo import JobRepository
-
-
 logger = structlog.get_logger(__name__)
-
 router = APIRouter()
-
-
 _eval_svc = EvaluationService()
 
 
 def get_svc() -> LiveInterviewService:
-
     return LiveInterviewService()
-
-
-def get_gamification_service() -> GamificationService:
-
-    return GamificationService()
-
-
-# ── Request models ─────────────────────────────────────────────────────────────
 
 
 class CreateSessionRequest(BaseModel):
     job_title: str = "Software Engineer"
     difficulty: str = Field(default="medium", pattern="^(easy|medium|hard|mixed)$")
-    interview_type: str = Field(
-        default="mixed", pattern="^(technical|behavioral|situational|mixed)$"
-    )
-
-    num_questions: int = Field(default=8, ge=3, le=15)
-    resume_id: Optional[str] = None  # optional — enables personalized questions
+    interview_type: str = Field(default="mixed", pattern="^(technical|behavioral|situational|mixed)$")
+    num_questions: int = Field(default=8, ge=4, le=16)
+    resume_id: Optional[str] = None
+    job_description: Optional[str] = None
 
 
-class SubmitAnswerRequest(BaseModel):
-    question_id: int
-    question_text: str
-    category: str = "technical"
-    answer: str
-    answer_source: str = "text"  # text | voice
-    time_taken_secs: int = 0
-    reattempted: bool = False
-    voice_pauses: int = 0
-    speech_rate_wpm: float = 0.0
+def _bad_pdf(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
-class CheatingEventRequest(BaseModel):
-    event_type: str
-    severity: str = "medium"
-    details: Optional[str] = None
+@router.post("/extract-jd")
+async def extract_single_page_jd(
+    file: UploadFile = File(...),
+    user: UserModel = Depends(get_current_user),
+):
+    """Extract text from a single-page JD PDF. Rejects multi-page PDFs."""
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise _bad_pdf("Only PDF files are supported. Please upload a 1-page PDF or paste the JD / required skills.")
 
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise _bad_pdf("PDF file is too large (max 5 MB). Please paste the JD / required skills instead.")
 
-class CompleteSessionRequest(BaseModel):
-    total_time_secs: int = 0
+    try:
+        from pypdf import PdfReader
 
+        pages = PdfReader(io.BytesIO(content)).pages
+        if not pages:
+            raise _bad_pdf("Uploaded PDF has no pages. Please paste the JD / required skills.")
+        if len(pages) > 1:
+            raise _bad_pdf(f"This PDF has {len(pages)} pages. Only single-page JD PDFs are accepted — please upload a 1-page PDF or paste the required skills / JD below.")
+        extracted = (pages[0].extract_text() or "").strip()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Failed to parse JD PDF", error=str(exc))
+        raise _bad_pdf("Could not read this PDF. Please paste the JD / required skills manually.")
 
-class ScheduleInterviewRequest(BaseModel):
-    job_id: Optional[str] = None
-    job_title: str = "Software Engineer"
-    full_job_description: Optional[str] = Field(
-        default="Core engineering and domain competence interview assessment.",
-        description="Full Job Description text",
-    )
+    if len(extracted) < 15:
+        raise _bad_pdf("No readable text found in this PDF (it may be scanned). Please paste the JD / required skills below.")
 
-    interview_mode: str = Field(
-        default="mixed", pattern="^(technical|behavioral|situational|mixed)$"
-    )
-
-    difficulty: str = Field(default="medium", pattern="^(easy|medium|hard)$")
-    custom_questions: Optional[List[str]] = Field(
-        default_factory=list, description="1-2 mandatory questions added by recruiter"
-    )
-
-    expiry_hours: int = Field(default=48, ge=1, le=168)
-    candidate_email: Optional[str] = None
-    candidate_name: Optional[str] = None
-    application_id: Optional[str] = None
-    num_questions: int = Field(default=6, ge=3, le=15)
-
-
-class BulkCandidateItem(BaseModel):
-    candidate_name: str
-    candidate_email: str
-    application_id: Optional[str] = None
-
-
-class BulkScheduleInterviewRequest(BaseModel):
-    job_id: Optional[str] = None
-    job_title: str = "Software Engineer"
-    full_job_description: Optional[str] = Field(
-        default="Core engineering and domain competence interview assessment.",
-        description="Full Job Description text",
-    )
-
-    interview_mode: str = Field(
-        default="mixed", pattern="^(technical|behavioral|situational|mixed)$"
-    )
-
-    difficulty: str = Field(default="medium", pattern="^(easy|medium|hard)$")
-    custom_questions: Optional[List[str]] = Field(
-        default_factory=list, description="Mandatory custom questions"
-    )
-
-    expiry_hours: int = Field(default=48, ge=1, le=168)
-    num_questions: int = Field(default=6, ge=3, le=15)
-    candidates: List[BulkCandidateItem] = Field(
-        ..., min_length=1, description="List of candidates to invite"
-    )
-
-
-# ── Routes ────────────────────────────────────────────────────────────────────
+    return {"success": True, "jd_text": extracted[:3500], "pages": 1}
 
 
 @router.post("/sessions", status_code=status.HTTP_201_CREATED)
@@ -162,7 +77,6 @@ async def create_session(
     svc: LiveInterviewService = Depends(get_svc),
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
-    # Extract resume context if provided (optional — for personalized questions)
     resume_skills: Optional[List[str]] = None
     experience_years: Optional[float] = None
     experience_titles: Optional[List[str]] = None
@@ -170,16 +84,12 @@ async def create_session(
 
     if payload.resume_id:
         try:
-            target_resume = await resume_repo.get_by_id_and_user(
-                payload.resume_id, str(user.id)
-            )
+            target_resume = await resume_repo.get_by_id_and_user(payload.resume_id, str(user.id))
         except Exception:
             pass
     else:
-        # Auto-detect candidate's primary or latest resume if available in profile
         try:
             target_resume = await resume_repo.get_primary_by_user(str(user.id))
-
             if not target_resume:
                 user_resumes = await resume_repo.get_by_user(str(user.id), limit=1)
                 target_resume = user_resumes[0] if user_resumes else None
@@ -189,14 +99,9 @@ async def create_session(
     if target_resume and target_resume.parsed_data:
         try:
             skills = getattr(target_resume.parsed_data, "technical_skills", None)
-
             if skills:
                 resume_skills = skills[:12]
-
-            experience_years = getattr(
-                target_resume.parsed_data, "total_experience_years", None
-            )
-
+            experience_years = getattr(target_resume.parsed_data, "total_experience_years", None)
             work_exp = getattr(target_resume.parsed_data, "work_experience", []) or []
             experience_titles = [getattr(e, "title", str(e)) for e in work_exp[:3] if e]
         except Exception:
@@ -211,6 +116,7 @@ async def create_session(
         resume_skills=resume_skills,
         experience_years=experience_years,
         experience_titles=experience_titles,
+        job_description=payload.job_description,
     )
     return {"success": True, **data}
 
@@ -220,169 +126,10 @@ async def start_session(
     session_id: str,
     user: UserModel = Depends(get_current_user),
     svc: LiveInterviewService = Depends(get_svc),
-    gamification: GamificationService = Depends(get_gamification_service),
 ):
-    ok = await svc.start_session(session_id, str(user.id))
-
-    if not ok:
+    if not await svc.start_session(session_id, str(user.id)):
         raise HTTPException(status_code=404, detail="Session not found")
-
     return {"success": True, "started_at": datetime.now(timezone.utc).isoformat()}
-
-
-@router.post("/sessions/{session_id}/answer")
-async def submit_answer(
-    session_id: str,
-    payload: SubmitAnswerRequest,
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
-    gamification: GamificationService = Depends(get_gamification_service),
-):
-    """Submit answer → evaluate with Groq → save → return feedback."""
-
-    # Evaluate
-    eval_result = await _eval_svc.evaluate_answer(
-        question=payload.question_text,
-        answer=payload.answer,
-        category=payload.category,
-        difficulty="medium",
-        job_title="Software Engineer",
-        voice_pauses=payload.voice_pauses,
-        speech_rate=payload.speech_rate_wpm,
-    )
-
-    answer_doc = {
-        "question_id": payload.question_id,
-        "question_text": payload.question_text,
-        "category": payload.category,
-        "user_answer": payload.answer,
-        "answer_source": payload.answer_source,
-        "time_taken_secs": payload.time_taken_secs,
-        "reattempted": payload.reattempted,
-        "ai_score": eval_result.get("overall_score", 0),
-        "relevance_score": eval_result.get("relevance_score", 0),
-        "clarity_score": eval_result.get("clarity_score", 0),
-        "confidence_score": eval_result.get("confidence_score", 0),
-        "filler_word_count": eval_result.get("filler_word_count", 0),
-        "ai_feedback": eval_result.get("feedback", ""),
-        "improvement_tips": eval_result.get("improvement_tips", []),
-        "keywords_found": eval_result.get("keywords_found", []),
-        "keywords_missing": eval_result.get("keywords_missing", []),
-        "grade": eval_result.get("grade", "N/A"),
-        "ideal_answer_summary": eval_result.get("ideal_answer_summary", ""),
-        "evaluated_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-    await svc.save_answer(session_id, str(user.id), answer_doc)
-
-    logger.info("Answer submitted", session_id=session_id, score=answer_doc["ai_score"])
-    return {
-        "success": True,
-        "question_id": payload.question_id,
-        "evaluation": eval_result,
-    }
-
-
-@router.post("/sessions/{session_id}/cheat")
-async def record_cheating_event(
-    session_id: str,
-    payload: CheatingEventRequest,
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
-    gamification: GamificationService = Depends(get_gamification_service),
-):
-    event = {
-        "event_type": payload.event_type,
-        "severity": payload.severity,
-        "details": payload.details,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-
-    result = await svc.record_cheating_event(session_id, str(user.id), event)
-    return {"success": True, **result}
-
-
-@router.post("/sessions/{session_id}/complete")
-async def complete_session(
-    session_id: str,
-    payload: CompleteSessionRequest,
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
-    gamification: GamificationService = Depends(get_gamification_service),
-):
-    """Finalize session — compute aggregated stats + AI summary report."""
-
-    session = await svc.get_session(session_id, str(user.id))
-
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    answers = session.get("answers", [])
-
-    if not answers:
-        raise HTTPException(status_code=400, detail="No answers submitted")
-
-    # Aggregate scores
-    scores = [a.get("ai_score", 0) for a in answers if a.get("ai_score") is not None]
-    conf = [a.get("confidence_score", 0) for a in answers]
-    clar = [a.get("clarity_score", 0) for a in answers]
-    relev = [a.get("relevance_score", 0) for a in answers]
-    avg_score = sum(scores) / len(scores) if scores else 0
-    avg_conf = sum(conf) / len(conf) if conf else 0
-    avg_clar = sum(clar) / len(clar) if clar else 0
-    avg_relev = sum(relev) / len(relev) if relev else 0
-    questions_answered = len(answers)
-    try:
-        await gamification.process_interview_result(
-            user_id=str(user.id),
-            interview_score=round(avg_score / 10.0, 2),
-            questions_answered=questions_answered,
-        )
-    except Exception as ge:
-        logger.warning(
-            "Gamification progress update failed non-critically", error=str(ge)
-        )
-
-    # Generate AI summary
-    qa_pairs = [
-        {
-            "question": a["question_text"],
-            "answer": a["user_answer"],
-            "score": a.get("ai_score", 0),
-        }
-        for a in answers
-    ]
-
-    summary = await _eval_svc.generate_session_summary(
-        job_title=session.get("job_title", ""),
-        qa_pairs=qa_pairs,
-        overall_score=avg_score,
-        cheating_score=session.get("cheating_score", 0),
-    )
-
-    # Top-level strengths/weaknesses from individual answers
-    all_strengths = []
-    all_weaknesses = []
-
-    for a in answers:
-        all_strengths.extend(a.get("improvement_tips", []))
-
-    top_strengths = summary.get("top_strengths", all_strengths[:3])
-    top_weaknesses = summary.get("critical_gaps", all_weaknesses[:3])
-    overall_data = {
-        "overall_score": round(avg_score, 1),
-        "avg_confidence": round(avg_conf, 1),
-        "avg_clarity": round(avg_clar, 1),
-        "avg_relevance": round(avg_relev, 1),
-        "strengths": top_strengths,
-        "weaknesses": top_weaknesses,
-        "summary": summary.get("executive_summary", ""),
-        "session_summary": summary,
-        "total_time_secs": payload.total_time_secs,
-    }
-
-    completed = await svc.complete_session(session_id, str(user.id), overall_data)
-    return {"success": True, "session": completed, "summary": summary}
 
 
 @router.get("/sessions/{session_id}")
@@ -390,13 +137,10 @@ async def get_session(
     session_id: str,
     user: UserModel = Depends(get_current_user),
     svc: LiveInterviewService = Depends(get_svc),
-    gamification: GamificationService = Depends(get_gamification_service),
 ):
     session = await svc.get_session(session_id, str(user.id))
-
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-
     return session
 
 
@@ -410,411 +154,193 @@ async def get_history(
     return {"sessions": history, "total": len(history)}
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# B2B ENTERPRISE / EMPLOYER DRIVEN ENDPOINTS
-# ══════════════════════════════════════════════════════════════════════════════
-SCHEDULE_AUTHORITY_ROLES = {
-    UserRole.INTERVIEWER,
-    UserRole.EXECUTIVE,
-    UserRole.PLATFORM_ADMIN,
-}
-
-
-@router.post("/schedule", status_code=status.HTTP_201_CREATED)
-async def schedule_live_interview(
-    payload: ScheduleInterviewRequest,
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
+async def handle_interview_ws(
+    websocket: WebSocket,
+    *,
+    thread_id: str,
+    session_doc: dict,
+    is_magic: bool,
+    save_answer_fn,
+    record_cheat_fn,
+    complete_fn,
+    refresh_doc_fn,
 ):
-    """
-
-    Employer / Interviewer / Hiring Manager schedules a B2B Live AI Interview session:
-    - Generates questions tailored to full_job_description + custom_questions.
-
-    - Generates secure magic link with deadline.
-
-    - Dispatches invitation email to candidate if candidate_email is provided.
-
-    """
-
-    user_roles = getattr(user, "roles", [user.role])
-
-    if not any(r in SCHEDULE_AUTHORITY_ROLES for r in user_roles):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Live Interview scheduling is restricted to Interviewers, Hiring Managers, and Executives. Recruiters can advance candidates to the Interview pipeline stage.",
-        )
-
-    employer_name = getattr(user, "full_name", None) or "Hiring Manager"
-    company_name = getattr(user, "company_name", None)
-    company_logo = getattr(user, "company_logo", None)
-    if payload.job_id:
-        try:
-            job_repo = JobRepository()
-            job_doc = await job_repo.get_by_id(str(payload.job_id))
-            if job_doc:
-                company_name = job_doc.get("company_name") or job_doc.get("company") or company_name
-                company_logo = job_doc.get("company_logo") or company_logo
-        except Exception as e:
-            logger.warning("Could not fetch job info for live interview schedule", error=str(e))
-    company_name = company_name or "CareerShala Technologies"
-
-    result = await svc.schedule_employer_session(
-        employer_id=str(user.id),
-        employer_name=employer_name,
-        company_name=company_name,
-        job_id=payload.job_id,
-        job_title=payload.job_title,
-        full_job_description=payload.full_job_description,
-        interview_mode=payload.interview_mode,
-        difficulty=payload.difficulty,
-        custom_questions=payload.custom_questions,
-        expiry_hours=payload.expiry_hours,
-        candidate_email=payload.candidate_email,
-        candidate_name=payload.candidate_name,
-        application_id=payload.application_id,
-        num_questions=payload.num_questions,
-        company_logo=company_logo,
-    )
-    return {"success": True, **result}
-
-
-@router.post("/schedule/bulk", status_code=status.HTTP_201_CREATED)
-async def schedule_bulk_live_interviews(
-    payload: BulkScheduleInterviewRequest,
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """
-
-    Bulk schedule Live AI interview sessions for an entire pipeline cohort.
-
-    Sends personalized invitation emails with Magic Links to all candidates.
-
-    """
-
-    user_roles = getattr(user, "roles", [user.role])
-
-    if not any(r in SCHEDULE_AUTHORITY_ROLES for r in user_roles):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Live Interview bulk scheduling is restricted to Interviewers, Hiring Managers, and Executives.",
-        )
-
-    employer_name = getattr(user, "full_name", None) or "Hiring Manager"
-    company_name = getattr(user, "company_name", None)
-    company_logo = getattr(user, "company_logo", None)
-    if payload.job_id:
-        try:
-            job_repo = JobRepository()
-            job_doc = await job_repo.get_by_id(str(payload.job_id))
-            if job_doc:
-                company_name = job_doc.get("company_name") or job_doc.get("company") or company_name
-                company_logo = job_doc.get("company_logo") or company_logo
-        except Exception as e:
-            logger.warning("Could not fetch job info for bulk live interview schedule", error=str(e))
-    company_name = company_name or "CareerShala Technologies"
-
-    result = await svc.schedule_bulk_employer_sessions(
-        employer_id=str(user.id),
-        employer_name=employer_name,
-        company_name=company_name,
-        job_id=payload.job_id,
-        job_title=payload.job_title,
-        full_job_description=payload.full_job_description,
-        interview_mode=payload.interview_mode,
-        difficulty=payload.difficulty,
-        custom_questions=payload.custom_questions,
-        expiry_hours=payload.expiry_hours,
-        candidates=[c.model_dump() for c in payload.candidates],
-        num_questions=payload.num_questions,
-        company_logo=company_logo,
-    )
-    return {"success": True, **result}
-
-
-@router.get("/employer/sessions")
-async def list_employer_live_sessions(
-    job_id: Optional[str] = Query(default=None),
-    status_filter: Optional[str] = Query(default="all"),
-    limit: int = Query(default=150, ge=1, le=300),
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """
-
-    List all Live AI Interview sessions for the employer/recruiter dashboard,
-
-    including candidate statuses, AI evaluation scores, and proctoring warnings.
-
-    """
-
-    sessions = await svc.list_employer_sessions(
-        employer_id=str(user.id),
-        job_id=job_id,
-        status_filter=status_filter,
-        limit=limit,
-    )
-    return {"success": True, "sessions": sessions, "total": len(sessions)}
-
-
-@router.get("/employer/export-excel")
-async def export_employer_evaluations_excel(
-    job_id: Optional[str] = Query(default=None),
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """
-
-    Export all candidate AI interview evaluations, proctoring warnings, and scores
-
-    into a styled Excel spreadsheet (.xlsx).
-
-    """
-
-    excel_bytes = await svc.generate_excel_export(
-        job_id=job_id, employer_id=str(user.id)
-    )
-
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
-    filename = f"live_interview_evaluations_{timestamp}.xlsx"
-    return Response(
-        content=excel_bytes,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "Access-Control-Expose-Headers": "Content-Disposition",
-        },
-    )
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# CANDIDATE MAGIC LINK ENDPOINTS (NO CONFIG CHOICES, BLIND SUBMIT)
-# ══════════════════════════════════════════════════════════════════════════════
-@router.get("/magic/{token}")
-async def get_magic_session(
-    token: str,
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """
-
-    Fetch session context via magic token for candidate landing page.
-
-    Validates token presence and expiration.
-
-    """
-
-    session = await svc.get_session_by_magic_token(token)
-
-    if not session:
-        raise HTTPException(
-            status_code=404,
-            detail="Interview session not found or invalid magic token.",
-        )
-
-    return {"success": True, "session": session}
-
-
-@router.post("/magic/{token}/start")
-async def start_magic_session(
-    token: str,
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """Candidate initiates assessment from SystemCheck."""
-
-    session = await svc.get_session_by_magic_token(token)
-
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    if session.get("is_expired"):
-        raise HTTPException(
-            status_code=410, detail="This interview invitation link has expired."
-        )
-
-    ok = await svc.start_magic_session(token)
-
-    if not ok:
-        raise HTTPException(status_code=400, detail="Could not start session")
-
-    return {"success": True, "started_at": datetime.now(timezone.utc).isoformat()}
-
-
-@router.post("/magic/{token}/answer")
-async def submit_magic_answer(
-    token: str,
-    payload: SubmitAnswerRequest,
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """
-
-    Candidate submits an answer in magic session.
-
-    Evaluates answer via AI in background, saves to DB.
-
-    """
-
-    session = await svc.get_session_by_magic_token(token)
-
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    if session.get("is_expired"):
-        raise HTTPException(status_code=410, detail="Session expired")
-
-    # Evaluate answer with LLM
-    eval_result = await _eval_svc.evaluate_answer(
-        question=payload.question_text,
-        answer=payload.answer,
-        category=payload.category,
-        difficulty=session.get("difficulty", "medium"),
-        job_title=session.get("job_title", "Software Engineer"),
-        voice_pauses=payload.voice_pauses,
-        speech_rate=payload.speech_rate_wpm,
-    )
-
-    answer_doc = {
-        "question_id": payload.question_id,
-        "question_text": payload.question_text,
-        "category": payload.category,
-        "user_answer": payload.answer,
-        "answer_source": payload.answer_source,
-        "time_taken_secs": payload.time_taken_secs,
-        "reattempted": payload.reattempted,
-        "ai_score": eval_result.get("overall_score", 0),
-        "relevance_score": eval_result.get("relevance_score", 0),
-        "clarity_score": eval_result.get("clarity_score", 0),
-        "confidence_score": eval_result.get("confidence_score", 0),
-        "filler_word_count": eval_result.get("filler_word_count", 0),
-        "ai_feedback": eval_result.get("feedback", ""),
-        "improvement_tips": eval_result.get("improvement_tips", []),
-        "keywords_found": eval_result.get("keywords_found", []),
-        "keywords_missing": eval_result.get("keywords_missing", []),
-        "grade": eval_result.get("grade", "N/A"),
-        "ideal_answer_summary": eval_result.get("ideal_answer_summary", ""),
-        "evaluated_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-    await svc.save_magic_answer(token, answer_doc)
-    return {
-        "success": True,
-        "question_id": payload.question_id,
-        "message": "Answer recorded securely",
-    }
-
-
-@router.post("/magic/{token}/cheat")
-async def record_magic_cheat(
-    token: str,
-    payload: CheatingEventRequest,
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """Record integrity event for magic assessment session."""
-
-    event = {
-        "event_type": payload.event_type,
-        "severity": payload.severity,
-        "details": payload.details,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-
-    result = await svc.record_magic_cheating_event(token, event)
-    return {"success": True, **result}
-
-
-@router.post("/magic/{token}/complete")
-async def complete_magic_session(
-    token: str,
-    payload: CompleteSessionRequest,
-    svc: LiveInterviewService = Depends(get_svc),
-):
-    """
-
-    Blind completion for candidate:
-    - Finalizes session scores & AI summary report.
-
-    - Synchronizes full scorecard immediately to Recruiter Dashboard under candidate application.
-
-    - Does NOT reveal score/feedback to candidate.
-
-    """
-
-    raw_doc = await svc.get_session_by_magic_token(token)
-
-    if not raw_doc:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    answers = raw_doc.get("answers", [])
-
-    if not answers:
-        raise HTTPException(status_code=400, detail="No answers submitted")
-
-    scores = [a.get("ai_score", 0) for a in answers if a.get("ai_score") is not None]
-    conf = [a.get("confidence_score", 0) for a in answers]
-    clar = [a.get("clarity_score", 0) for a in answers]
-    relev = [a.get("relevance_score", 0) for a in answers]
-    avg_score = sum(scores) / len(scores) if scores else 0
-    avg_conf = sum(conf) / len(conf) if conf else 0
-    avg_clar = sum(clar) / len(clar) if clar else 0
-    avg_relev = sum(relev) / len(relev) if relev else 0
-    qa_pairs = [
-        {
-            "question": a["question_text"],
-            "answer": a["user_answer"],
-            "score": a.get("ai_score", 0),
-        }
-        for a in answers
-    ]
-
-    summary = await _eval_svc.generate_session_summary(
-        job_title=raw_doc.get("job_title", ""),
-        qa_pairs=qa_pairs,
-        overall_score=avg_score,
-        cheating_score=raw_doc.get("cheating_score", 0),
-    )
-
-    all_strengths = []
-    all_weaknesses = []
-
-    for a in answers:
-        all_strengths.extend(a.get("improvement_tips", []))
-
-    top_strengths = summary.get("top_strengths", all_strengths[:3])
-    top_weaknesses = summary.get("critical_gaps", all_weaknesses[:3])
-    overall_data = {
-        "overall_score": round(avg_score, 1),
-        "avg_confidence": round(avg_conf, 1),
-        "avg_clarity": round(avg_clar, 1),
-        "avg_relevance": round(avg_relev, 1),
-        "strengths": top_strengths,
-        "weaknesses": top_weaknesses,
-        "summary": summary.get("executive_summary", ""),
-        "session_summary": summary,
-        "total_time_secs": payload.total_time_secs,
-    }
-
-    await svc.complete_magic_session(token, overall_data)
-
-    # Blind response — candidate is only shown confirmation of submission
-    return {
-        "success": True,
-        "blind_submitted": True,
-        "message": "Assessment securely submitted to the hiring team.",
-        "completed_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-
-@router.get("/employer/scorecard/{session_id}")
-async def get_employer_scorecard(
+    """Shared real-time WebSocket message loop for candidate & magic-link interviews."""
+    await websocket.accept()
+    await websocket.send_json({"type": "connected", **({"magic": True} if is_magic else {"session_id": thread_id})})
+
+    try:
+        while True:
+            msg = await websocket.receive_json()
+            msg_type = msg.get("type")
+            req_id = msg.get("req_id")
+            data = msg.get("payload") or {}
+
+            if msg_type == "ping":
+                await websocket.send_json({"type": "pong", "req_id": req_id, "ts": datetime.now(timezone.utc).isoformat()})
+
+            elif msg_type == "submit_answer":
+                async def _send_chunk(chunk: str):
+                    await websocket.send_json({"type": "question_chunk", "req_id": req_id, "chunk": chunk})
+
+                turn_out = await run_interview_turn(
+                    session_id=thread_id,
+                    job_title=session_doc.get("job_title", "Software Engineer"),
+                    difficulty=session_doc.get("difficulty", "medium"),
+                    question_id=data.get("question_id"),
+                    question_text=data.get("question_text", ""),
+                    category=data.get("category", "technical"),
+                    answer=data.get("answer", ""),
+                    voice_pauses=int(data.get("voice_pauses", 0) or 0),
+                    speech_rate_wpm=float(data.get("speech_rate_wpm", 0.0) or 0.0),
+                    is_followup=bool(data.get("is_followup", False)),
+                    on_chunk=_send_chunk,
+                )
+                ev = turn_out["evaluation"]
+                followup_q = turn_out["follow_up_question"]
+                answer_doc = {
+                    "question_id": data.get("question_id"),
+                    "question_text": data.get("question_text", ""),
+                    "category": data.get("category", "technical"),
+                    "user_answer": data.get("answer", ""),
+                    "answer_source": data.get("answer_source", "voice" if is_magic else "spoken"),
+                    "time_taken_secs": int(data.get("time_taken_secs", 0) or 0),
+                    "reattempted": bool(data.get("reattempted", False)),
+                    "is_followup": bool(data.get("is_followup", False)),
+                    "ai_score": ev.get("overall_score", 0),
+                    "relevance_score": ev.get("relevance_score", 0),
+                    "clarity_score": ev.get("clarity_score", 0),
+                    "confidence_score": ev.get("confidence_score", 0),
+                    "filler_word_count": ev.get("filler_word_count", 0),
+                    "ai_feedback": ev.get("feedback", ""),
+                    "improvement_tips": ev.get("improvement_tips", []),
+                    "keywords_found": ev.get("keywords_found", []),
+                    "keywords_missing": ev.get("keywords_missing", []),
+                    "grade": ev.get("grade", "N/A"),
+                    "ideal_answer_summary": ev.get("ideal_answer_summary", ""),
+                    "evaluated_at": datetime.now(timezone.utc).isoformat(),
+                }
+                await save_answer_fn(answer_doc)
+                if is_magic:
+                    await websocket.send_json({
+                        "type": "answer_result",
+                        "req_id": req_id,
+                        "success": True,
+                        "question_id": data.get("question_id"),
+                        "follow_up_question": followup_q,
+                        "message": "Answer recorded securely",
+                    })
+                else:
+                    await websocket.send_json({
+                        "type": "answer_result",
+                        "req_id": req_id,
+                        "success": True,
+                        "question_id": data.get("question_id"),
+                        "evaluation": ev,
+                        "follow_up_question": followup_q,
+                    })
+
+            elif msg_type == "cheat_event":
+                event = {
+                    "event_type": data.get("event_type", "unknown"),
+                    "severity": data.get("severity", "medium"),
+                    "details": data.get("details"),
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+                result = await record_cheat_fn(event)
+                await websocket.send_json({"type": "cheat_ack", "req_id": req_id, "success": True, **result})
+
+            elif msg_type == "complete_session":
+                fresh_doc = await refresh_doc_fn() or session_doc
+                answers = fresh_doc.get("answers", [])
+                scores = [a.get("ai_score", 0) for a in answers if a.get("ai_score") is not None]
+                conf = [a.get("confidence_score", 0) for a in answers]
+                clar = [a.get("clarity_score", 0) for a in answers]
+                relev = [a.get("relevance_score", 0) for a in answers]
+                avg_score = sum(scores) / len(scores) if scores else 0
+                qa_pairs = [{"question": a["question_text"], "answer": a["user_answer"], "score": a.get("ai_score", 0)} for a in answers]
+
+                summary = await _eval_svc.generate_session_summary(
+                    job_title=fresh_doc.get("job_title", ""),
+                    qa_pairs=qa_pairs,
+                    overall_score=avg_score,
+                    cheating_score=fresh_doc.get("cheating_score", 0),
+                )
+                overall_data = {
+                    "overall_score": round(avg_score, 1),
+                    "avg_confidence": round(sum(conf) / len(conf), 1) if conf else 0,
+                    "avg_clarity": round(sum(clar) / len(clar), 1) if clar else 0,
+                    "avg_relevance": round(sum(relev) / len(relev), 1) if relev else 0,
+                    "strengths": summary.get("top_strengths", []),
+                    "weaknesses": summary.get("critical_gaps", []),
+                    "summary": summary.get("executive_summary", ""),
+                    "session_summary": summary,
+                    "total_time_secs": int(data.get("total_time_secs", 0) or 0),
+                }
+                completed = await complete_fn(overall_data)
+                if is_magic:
+                    await websocket.send_json({
+                        "type": "session_completed",
+                        "req_id": req_id,
+                        "success": True,
+                        "blind_submitted": True,
+                        "message": "Assessment securely submitted to the hiring team.",
+                        "completed_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                else:
+                    await websocket.send_json({
+                        "type": "session_completed",
+                        "req_id": req_id,
+                        "success": True,
+                        "session": completed,
+                        "summary": summary,
+                    })
+
+            else:
+                await websocket.send_json({"type": "error", "req_id": req_id, "detail": f"Unknown message type: {msg_type}"})
+    except WebSocketDisconnect:
+        logger.info("Interview WebSocket disconnected", thread_id=thread_id, is_magic=is_magic)
+    except Exception as exc:
+        logger.warning("Interview WebSocket error", thread_id=thread_id, is_magic=is_magic, error=str(exc))
+
+
+@router.websocket("/ws/{session_id}")
+async def live_interview_ws(
+    websocket: WebSocket,
     session_id: str,
-    user: UserModel = Depends(get_current_user),
-    svc: LiveInterviewService = Depends(get_svc),
+    token: Optional[str] = Query(default=None),
 ):
-    """Fetch full AI interview scorecard for recruiter/employer dashboard."""
+    """Real-time WebSocket channel for candidate live interview sessions."""
+    from core.security import decode_token, verify_token_type
 
-    scorecard = await svc.get_employer_scorecard(session_id)
+    jwt_token = token or websocket.cookies.get("access_token")
+    if not jwt_token:
+        await websocket.close(code=4401, reason="Missing authentication token")
+        return
 
-    if not scorecard:
-        raise HTTPException(status_code=404, detail="Scorecard not found")
+    payload_jwt = decode_token(jwt_token)
+    if not payload_jwt or not verify_token_type(payload_jwt, "access"):
+        await websocket.close(code=4401, reason="Invalid or expired token")
+        return
 
-    return {"success": True, "scorecard": scorecard}
+    user_id = str(payload_jwt.get("sub") or "")
+    if not user_id:
+        await websocket.close(code=4401, reason="Invalid token subject")
+        return
+
+    svc = get_svc()
+    session_doc = await svc.get_session(session_id, user_id)
+    if not session_doc:
+        await websocket.close(code=4404, reason="Session not found")
+        return
+
+    await handle_interview_ws(
+        websocket,
+        thread_id=session_id,
+        session_doc=session_doc,
+        is_magic=False,
+        save_answer_fn=lambda doc: svc.save_answer(session_id, user_id, doc),
+        record_cheat_fn=lambda ev: svc.record_cheating_event(session_id, user_id, ev),
+        complete_fn=lambda overall: svc.complete_session(session_id, user_id, overall),
+        refresh_doc_fn=lambda: svc.get_session(session_id, user_id),
+    )

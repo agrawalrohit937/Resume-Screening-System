@@ -84,7 +84,7 @@ class SupportTicketRepository(BaseRepository):
         data["created_at"] = now
         data["updated_at"] = now
 
-        t_id = str(data.get("_id") or data.get("id") or gen_uuid_str())
+        t_id = str(data.get("id") or data.get("id") or gen_uuid_str())
         ticket_id_val = str(data.get("ticket_id") or t_id)
         messages = data.get("messages") or []
         status_history = data.get("status_history") or []

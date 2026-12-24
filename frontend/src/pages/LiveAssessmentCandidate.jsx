@@ -1,33 +1,22 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Bot,
   LogOut,
-  Volume2,
-  VolumeX,
   AlertTriangle,
-  Mic,
-  ShieldCheck,
-  Repeat,
   Building2,
-  Briefcase,
-  Clock,
   Sparkles,
   ArrowRight,
   CheckCircle2,
   XCircle,
-  HelpCircle,
-  Layers,
-  Lock,
   Loader2,
-  Trash2,
-  RotateCcw,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 
-import { useSpeechToText, useTextToSpeech } from '../hooks/useSpeech'
+import { useSpeechToText, useTextToSpeech, useChunkedText } from '../hooks/useSpeech'
+import { useInterviewWebSocket } from '../hooks/useInterviewWebSocket'
 import { useAdvancedDetection } from '../hooks/useAdvancedDetection'
 import { useFullscreenImmersive } from '../hooks/useFullscreenImmersive'
 import DetectionPanel from '../components/detection/DetectionPanel'
@@ -35,15 +24,14 @@ import ImmersiveShell from '../components/interview/onboarding/ImmersiveShell'
 import CheatingWarningModal from '../components/detection/CheatingWarningModal'
 import SystemCheckStep from '../components/interview/onboarding/SystemCheckStep'
 import EmployerAssessmentComplete from '../components/interview/EmployerAssessmentComplete'
-
-const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
-const MAX_WARNINGS = 3
-
-const DIFF_CONFIG = {
-  easy: { color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'Warm-up / Easy', time: 120 },
-  medium: { color: 'text-[#1d6fa5]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]/25', label: 'Standard / Medium', time: 180 },
-  hard: { color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-200', label: 'Challenge / Hard', time: 240 },
-}
+import {
+  EndSessionModal,
+  ProctoringRightSidebar,
+  HorizontalQuestionBar,
+  CandidateVoiceStrip,
+  MAX_WARNINGS,
+  fmt,
+} from '../components/interview/LiveTerminalParts'
 
 const CANDIDATE_PHASE = {
   LOADING: 'loading',
@@ -56,67 +44,16 @@ const CANDIDATE_PHASE = {
   ERROR: 'error',
 }
 
-// ── Custom End Assessment confirmation modal ─────────────────────────────────
-function EndAssessmentModal({ open, onCancel, onConfirm }) {
-  return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[3000000000] flex items-center justify-center bg-blue-950/50 backdrop-blur-sm p-4"
-          onClick={onCancel}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 12 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-blue-100"
-          >
-            <div className="h-12 w-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4">
-              <LogOut className="h-5 w-5" />
-            </div>
-            <h3 className="text-[18px] font-extrabold text-blue-950">End this interview session?</h3>
-            <p className="text-[13px] text-blue-900/55 font-medium mt-1.5 leading-relaxed">
-              Leaving now will conclude your assessment and submit your responses captured so far to the hiring team. Are you sure you want to exit?
-            </p>
-            <div className="flex items-center gap-3 mt-6">
-              <button
-                type="button"
-                onClick={onCancel}
-                className="flex-1 h-11 rounded-xl border border-blue-200 text-blue-900/70 font-bold text-[13px] hover:bg-blue-50 transition-all cursor-pointer"
-              >
-                Stay &amp; Continue
-              </button>
-              <button
-                type="button"
-                onClick={onConfirm}
-                className="flex-1 h-11 rounded-xl bg-rose-600 text-white font-bold text-[13px] hover:bg-rose-700 transition-all shadow-md shadow-rose-600/20 cursor-pointer"
-              >
-                End Assessment
-              </button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
-}
-
 export default function LiveAssessmentCandidate() {
   const { token } = useParams()
-  const navigate = useNavigate()
 
   const [phase, setPhase] = useState(CANDIDATE_PHASE.LOADING)
   const [sessionData, setSessionData] = useState(null)
   const [errorMessage, setErrorMessage] = useState('')
 
   const [currentQIdx, setCurrentQIdx] = useState(0)
-  const [answers, setAnswers] = useState([])
   const [answerText, setAnswerText] = useState('')
+  const [activeFollowUp, setActiveFollowUp] = useState(null)
   const [timeElapsed, setTimeElapsed] = useState(0)
   const [questionTimer, setQuestionTimer] = useState(0)
   const [questionStartAt, setQuestionStartAt] = useState(null)
@@ -125,9 +62,10 @@ export default function LiveAssessmentCandidate() {
   const [currentWarning, setCurrentWarning] = useState(null)
   const warningTimerRef = useRef(null)
 
-  const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [showEndConfirm, setShowEndConfirm] = useState(false)
   const spokenForQRef = useRef(-1)
+  const spokenFollowUpRef = useRef('')
+  const wasSpeakingRef = useRef(false)
   const avatarVideoRef = useRef(null)
 
   // Camera & Detection Refs
@@ -140,7 +78,13 @@ export default function LiveAssessmentCandidate() {
   const timerRef = useRef(null)
   const qTimerRef = useRef(null)
 
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
+  const magicWs = useInterviewWebSocket({
+    path: token ? `/live-interview/magic/ws/${token}` : null,
+    enabled: Boolean(
+      token &&
+      [CANDIDATE_PHASE.ACTIVE, CANDIDATE_PHASE.SUBMITTING_QUESTION].includes(phase)
+    ),
+  })
 
   // Fetch session context on mount
   useEffect(() => {
@@ -255,22 +199,22 @@ export default function LiveAssessmentCandidate() {
     } catch (_) {}
     try {
       const timeTaken = questionStartAt ? Math.round((Date.now() - questionStartAt) / 1000) : questionTimer
-      await api.post(`/live-interview/magic/${token}/complete`, {
+      await magicWs.sendRequest('complete_session', {
         total_time_secs: timeElapsed + timeTaken,
       })
     } catch (_) {}
     setPhase(CANDIDATE_PHASE.COMPLETED)
   }
 
-  // Avatar video sync with TTS
+  // Play avatar video while Vedant is speaking; pause at calm listening pose (00:00) when done
   useEffect(() => {
-    if (avatarVideoRef.current) {
-      if (tts.speaking) {
-        avatarVideoRef.current.play().catch(() => {})
-      } else {
-        avatarVideoRef.current.pause()
-        avatarVideoRef.current.currentTime = 0
-      }
+    const vid = avatarVideoRef.current
+    if (!vid) return
+    if (tts.speaking) {
+      vid.play().catch(() => {})
+    } else {
+      vid.pause()
+      vid.currentTime = 0
     }
   }, [tts.speaking])
 
@@ -495,31 +439,37 @@ export default function LiveAssessmentCandidate() {
 
     const timeTaken = questionStartAt ? Math.round((Date.now() - questionStartAt) / 1000) : questionTimer
 
+    const isFollowup = Boolean(activeFollowUp)
     const payload = {
       question_id: currentQ.id,
-      question_text: currentQ.text,
+      question_text: isFollowup ? activeFollowUp : currentQ.text,
       category: currentQ.category || 'technical',
       answer: text || 'No response provided.',
       answer_source: answerSource,
       time_taken_secs: timeTaken,
       reattempted: false,
+      is_followup: isFollowup,
     }
 
     try {
-      await api.post(`/live-interview/magic/${token}/answer`, payload)
-      setAnswers((prev) => [...prev, { question_id: currentQ.id, answer: text }])
+      const data = await magicWs.sendRequest('submit_answer', payload)
       setAnswerText('')
       stt.resetTranscript?.()
 
-      if (isLastQ) {
-        // Finalize blind submission
-        await api.post(`/live-interview/magic/${token}/complete`, { total_time_secs: timeElapsed + timeTaken })
-        await fsGate.exitImmersive()
-        stopCamera()
-        setPhase(CANDIDATE_PHASE.COMPLETED)
-      } else {
-        setCurrentQIdx((i) => i + 1)
+      if (data?.follow_up_question && !isFollowup) {
+        setActiveFollowUp(data.follow_up_question)
         setPhase(CANDIDATE_PHASE.ACTIVE)
+      } else {
+        setActiveFollowUp(null)
+        if (isLastQ) {
+          await magicWs.sendRequest('complete_session', { total_time_secs: timeElapsed + timeTaken })
+          await fsGate.exitImmersive()
+          stopCamera()
+          setPhase(CANDIDATE_PHASE.COMPLETED)
+        } else {
+          setCurrentQIdx((i) => i + 1)
+          setPhase(CANDIDATE_PHASE.ACTIVE)
+        }
       }
     } catch (err) {
       console.error('Answer submission failed:', err)
@@ -539,18 +489,89 @@ export default function LiveAssessmentCandidate() {
 
   // Question speech hook
   const handleQuestionRevealed = useCallback(() => {
-    if (!voiceEnabled || !tts.supported) return
-    if (phase !== CANDIDATE_PHASE.ACTIVE || !currentQ) return
+    if (phase !== CANDIDATE_PHASE.ACTIVE || !currentQ || activeFollowUp) return
     if (spokenForQRef.current === currentQIdx) return
     spokenForQRef.current = currentQIdx
-    tts.speak(currentQ.text)
-  }, [voiceEnabled, phase, currentQ, currentQIdx, tts])
+    if (tts.supported) {
+      tts.speak(currentQ.text)
+    } else if (stt.supported && !stt.listening) {
+      setTimeout(() => stt.startListening?.(), 250)
+    }
+  }, [phase, currentQ, currentQIdx, activeFollowUp, tts, stt])
 
-  const repeatQuestion = () => {
-    if (currentQ) tts.speak(currentQ.text)
-  }
+  // Speak follow-up question immediately when AI asks one
+  useEffect(() => {
+    if (phase !== CANDIDATE_PHASE.ACTIVE || !activeFollowUp) {
+      spokenFollowUpRef.current = ''
+      return
+    }
+    if (spokenFollowUpRef.current === activeFollowUp) return
+    spokenFollowUpRef.current = activeFollowUp
+    if (tts.supported) {
+      tts.speak(activeFollowUp)
+    } else if (stt.supported && !stt.listening) {
+      setTimeout(() => stt.startListening?.(), 250)
+    }
+  }, [phase, activeFollowUp, tts, stt])
 
-  const diffCfg = DIFF_CONFIG[sessionData?.difficulty] || DIFF_CONFIG.medium
+  // Always keep microphone active during YOUR TURN (even if browser blocked autoplay TTS)
+  useEffect(() => {
+    if (phase !== CANDIDATE_PHASE.ACTIVE) {
+      wasSpeakingRef.current = false
+      return
+    }
+    if (tts.speaking) {
+      wasSpeakingRef.current = true
+      if (stt.listening) stt.stopListening?.()
+      return
+    }
+    if (stt.supported && !stt.listening) {
+      const delay = wasSpeakingRef.current ? 180 : 650
+      wasSpeakingRef.current = false
+      const t = setTimeout(() => stt.startListening?.(), delay)
+      return () => clearTimeout(t)
+    }
+  }, [tts.speaking, phase, stt.supported, stt.listening])
+
+  const repeatQuestion = useCallback(() => {
+    const textToSpeak = activeFollowUp || currentQ?.text
+    if (textToSpeak) tts.speak(textToSpeak)
+  }, [activeFollowUp, currentQ, tts])
+
+  // Silence-detection auto-submit
+  const silenceTimerRef = useRef(null)
+  const autoSubmittingRef = useRef(false)
+  const fullSpokenCandidate = (answerText ? answerText + (stt?.interimTranscript ? ' ' + stt.interimTranscript : '') : (stt?.interimTranscript || stt?.transcript || '')).trim()
+
+  useEffect(() => {
+    clearTimeout(silenceTimerRef.current)
+    if (phase !== CANDIDATE_PHASE.ACTIVE || aiSpeaking || !stt?.listening) return
+    if (!fullSpokenCandidate) return
+
+    if (fullSpokenCandidate.length >= 5) {
+      silenceTimerRef.current = setTimeout(() => {
+        if (autoSubmittingRef.current) return
+        autoSubmittingRef.current = true
+        handleSubmitAnswer({ answerText: fullSpokenCandidate, answerSource: 'voice' })
+      }, 2400)
+    }
+    return () => clearTimeout(silenceTimerRef.current)
+  }, [fullSpokenCandidate, phase, aiSpeaking, stt?.listening])
+
+  useEffect(() => {
+    if (phase !== CANDIDATE_PHASE.SUBMITTING_QUESTION) {
+      autoSubmittingRef.current = false
+    }
+  }, [phase])
+
+  const q = currentQ
+  const aiSpeaking = tts.speaking
+  const activeQuestionText = activeFollowUp || q?.text || ''
+  const { visibleText: streamedQuestionText, streaming: isStreamingQ } = useChunkedText(
+    phase === CANDIDATE_PHASE.ACTIVE ? activeQuestionText : '',
+    1,
+    85
+  )
 
   // ── 1. Loading Phase ───────────────────────────────────────────────────────
   if (phase === CANDIDATE_PHASE.LOADING) {
@@ -782,7 +803,6 @@ export default function LiveAssessmentCandidate() {
             cameraError={cameraError}
             startCamera={startCamera}
             detectionStatus={detectionStatus}
-            fsGate={fsGate}
             onPrepareAi={() => setLoadModels(true)}
             onBack={() => setPhase(CANDIDATE_PHASE.WELCOME)}
             onComplete={handleStartFromSystemCheck}
@@ -793,13 +813,8 @@ export default function LiveAssessmentCandidate() {
   }
 
   // ── 7. Active Live Terminal Phase ─────────────────────────────────────────
-  const q = currentQ
-  const aiSpeaking = tts.speaking
   const timeLimit = q?.time_limit || 120
   const remaining = Math.max(0, timeLimit - questionTimer)
-  const pct = Math.min(100, (questionTimer / timeLimit) * 100)
-  const urgent = questionTimer > timeLimit * 0.8
-  const timerColor = urgent ? 'text-rose-600' : questionTimer > timeLimit * 0.6 ? 'text-amber-600' : 'text-[#1d6fa5]'
 
   return (
     <ImmersiveShell active={fsGate.immersive}>
@@ -813,10 +828,14 @@ export default function LiveAssessmentCandidate() {
           onDismiss={() => setCurrentWarning(null)}
         />
 
-        <EndAssessmentModal
+        <EndSessionModal
           open={showEndConfirm}
           onCancel={() => setShowEndConfirm(false)}
           onConfirm={confirmEndAssessment}
+          title="End this interview session?"
+          description="Leaving now will conclude your assessment and submit your responses captured so far to the hiring team. Are you sure you want to exit?"
+          stayLabel="Stay & Continue"
+          confirmLabel="End Assessment"
         />
 
         {/* Top Header */}
@@ -836,23 +855,6 @@ export default function LiveAssessmentCandidate() {
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              onClick={() =>
-                setVoiceEnabled((v) => {
-                  if (v) tts.stop()
-                  return !v
-                })
-              }
-              title={voiceEnabled ? 'Mute AI voice' : 'Enable AI voice'}
-              className={`h-9 w-9 rounded-xl flex items-center justify-center border transition-all cursor-pointer ${
-                voiceEnabled
-                  ? 'border-blue-200 text-blue-900/60 hover:border-blue-300'
-                  : 'border-amber-300 bg-amber-50 text-amber-600'
-              }`}
-            >
-              {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            </button>
-
             <div className="flex items-center gap-2 bg-slate-50 border border-blue-100 rounded-full px-3.5 py-1.5">
               <span className={`h-2 w-2 rounded-full ${aiSpeaking ? 'bg-blue-500' : 'bg-emerald-500'}`} />
               <span className="font-mono text-xs font-bold text-blue-900/70 tabular-nums">
@@ -875,369 +877,159 @@ export default function LiveAssessmentCandidate() {
           </div>
         </div>
 
-        {/* Body Layout */}
-        <div className="flex-1 flex overflow-hidden">
-          
-          {/* Question Progress Sidebar */}
-          <div className="w-[200px] shrink-0 h-full bg-white border-r border-blue-100 p-4 flex flex-col gap-3 overflow-hidden">
-            <div>
-              <div className="flex items-baseline justify-between mb-2">
-                <span className="text-[10px] font-extrabold text-blue-900/45 uppercase tracking-wider">
-                  Progress
-                </span>
-                <span className="text-xs font-mono font-bold text-blue-600 tabular-nums">
-                  {currentQIdx + 1}/{totalQ}
-                </span>
+        {/* Body Layout: Large Dual-Video Stage + Right Proctoring Sidebar */}
+        <div className="flex-1 flex overflow-hidden min-h-0">
+          <div className="flex-1 flex flex-col gap-3 p-4 overflow-hidden min-h-0">
+            {/* Large 50/50 Dual-Video Stage: Alex (AI with Question Captions) + Candidate Camera (with Voice & Mic) */}
+            <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Left Video Tile: Alex — AI Interviewer + Animated Eye-Level Question Overlay */}
+              <div
+                className="relative rounded-2xl overflow-hidden w-full h-full min-h-[300px] border-2 transition-all duration-500 bg-slate-950 shadow-sm"
+                style={{
+                  borderColor: aiSpeaking ? 'rgba(139,92,246,0.75)' : 'rgba(46,155,218,0.3)',
+                  boxShadow: aiSpeaking
+                    ? '0 0 0 4px rgba(139,92,246,0.16), 0 18px 36px -14px rgba(139,92,246,0.45)'
+                    : '0 8px 24px -16px rgba(15,23,42,0.2)',
+                }}
+              >
+                <video
+                  ref={avatarVideoRef}
+                  preload="auto"
+                  loop
+                  muted={true}
+                  playsInline
+                  crossOrigin="anonymous"
+                  onCanPlay={() => {
+                    if (tts.speaking && avatarVideoRef.current?.paused) {
+                      avatarVideoRef.current.play().catch(() => {})
+                    }
+                  }}
+                  onError={(e) => console.warn('[LiveAssessmentCandidate] Avatar video load error:', e)}
+                  className="absolute inset-0 w-full h-full object-cover object-[50%_65%] z-0"
+                >
+                  <source src="/interviewer-avatar.mp4" type="video/mp4" />
+                </video>
+
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/50 z-10" />
+
+                <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-black/55 backdrop-blur-sm rounded-full px-2.5 py-1 border border-white/10">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  <span className="text-white text-[10px] font-extrabold tracking-wide">AI · LIVE</span>
+                </div>
+
+                <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+                  {q && (
+                    <span className="rounded-full px-2.5 py-1 text-[10px] font-mono font-bold text-white bg-black/55 backdrop-blur-sm border border-white/10">
+                      Q{currentQIdx + 1} / {totalQ}
+                    </span>
+                  )}
+                  <motion.div
+                    animate={aiSpeaking ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+                    transition={{ duration: 1.4, repeat: aiSpeaking ? Infinity : 0 }}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold text-white shadow-sm ${aiSpeaking ? 'bg-violet-600' : 'bg-[#2E9BDA]'}`}
+                  >
+                    {aiSpeaking ? "AI'S TURN" : 'YOUR TURN'}
+                  </motion.div>
+                </div>
+
+                {/* Top Eye-Level Question Captions with Smooth Next-Question Transition */}
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={phase === CANDIDATE_PHASE.SUBMITTING_QUESTION ? 'eval-cap' : `cap-${currentQIdx}-${activeFollowUp ? 'fu' : 'main'}`}
+                    initial={{ opacity: 0, y: -10, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.985 }}
+                    transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                    onAnimationComplete={() => {
+                      if (phase === CANDIDATE_PHASE.ACTIVE) handleQuestionRevealed()
+                    }}
+                    className="absolute top-12 left-3 right-3 z-20 bg-black/60 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 space-y-1.5 shadow-xl"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+                        {(q?.category || 'TECHNICAL').toUpperCase()}
+                      </span>
+                      {activeFollowUp && (
+                        <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-violet-500/85 text-white">
+                          FOLLOW-UP
+                        </span>
+                      )}
+                    </div>
+
+                    {phase === CANDIDATE_PHASE.SUBMITTING_QUESTION ? (
+                      <div className="flex items-center gap-2 text-[13px] font-semibold text-sky-300 py-1">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Evaluating &amp; preparing next question...
+                      </div>
+                    ) : (
+                      <p className="text-[13.5px] sm:text-[14.5px] font-semibold text-white leading-snug">
+                        {streamedQuestionText}
+                        {isStreamingQ && <span className="inline-block w-1.5 h-4 ml-1 bg-sky-400 align-middle animate-pulse" />}
+                      </p>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+
+                {/* Minimal Vedant Footer */}
+                <div className="absolute bottom-3 left-3 right-3 z-20 bg-black/45 backdrop-blur-sm rounded-xl px-3 py-2 border border-white/10 flex items-center justify-between">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-white leading-tight truncate">Vedant</p>
+                    <p className="text-[10px] text-slate-300 font-medium">AI Technical Interviewer</p>
+                  </div>
+                  {aiSpeaking && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <span className="w-1 h-3 rounded-full bg-violet-400 animate-pulse" />
+                      <span className="w-1 h-4 rounded-full bg-violet-300 animate-pulse delay-75" />
+                      <span className="w-1 h-2 rounded-full bg-violet-400 animate-pulse delay-150" />
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="h-1.5 rounded-full bg-blue-50 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-blue-600 transition-all duration-300"
-                  style={{ width: `${((currentQIdx + 1) / totalQ) * 100}%` }}
+
+              {/* Right Video Tile: Candidate Camera + Active Speaker Glow */}
+              <div
+                className="w-full h-full min-h-[300px] overflow-hidden rounded-2xl transition-all duration-500"
+                style={{
+                  boxShadow: !aiSpeaking && stt.listening
+                    ? '0 0 0 3px rgba(16,185,129,0.22), 0 18px 36px -14px rgba(16,185,129,0.35)'
+                    : '0 8px 24px -16px rgba(15,23,42,0.2)',
+                }}
+              >
+                <DetectionPanel
+                  detectionStatus={detectionStatus}
+                  videoRef={videoRef}
+                  canvasRef={canvasRef}
+                  warningCount={cheatingData.warning_count}
+                  maxWarnings={MAX_WARNINGS}
+                  cheatingScore={cheatingData.score}
+                  hideIntegrity={true}
+                  videoOnly={true}
+                  overlayContent={
+                    phase === CANDIDATE_PHASE.ACTIVE && q ? (
+                      <CandidateVoiceStrip
+                        isRecording={Boolean(stt?.listening)}
+                        statusLabel={aiSpeaking ? 'Vedant is speaking...' : stt?.listening ? 'Listening' : 'Connecting mic...'}
+                        remaining={remaining}
+                        value={answerText}
+                        interim={stt?.listening ? stt?.transcript : ''}
+                      />
+                    ) : null
+                  }
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-2 p-1.5 rounded-2xl border border-blue-50 bg-slate-50/50 overflow-y-auto flex-1 content-start">
-              {Array.from({ length: totalQ }).map((_, i) => {
-                const isCurrent = i === currentQIdx
-                const isDone = i < currentQIdx
-                return (
-                  <div
-                    key={i}
-                    className={`aspect-square rounded-xl border flex items-center justify-center text-xs font-mono font-extrabold transition-all ${
-                      isCurrent
-                        ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
-                        : isDone
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                        : 'bg-white border-blue-100 text-slate-300'
-                    }`}
-                  >
-                    {i + 1}
-                  </div>
-                )
-              })}
-            </div>
-
-            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-slate-500 leading-snug">
-              🔒 <strong>Blind Assessment:</strong> Answers are submitted directly to the employer.
-            </div>
+            <HorizontalQuestionBar currentQIdx={currentQIdx} totalQ={totalQ} isActive={phase === CANDIDATE_PHASE.ACTIVE} />
           </div>
 
-          {/* Main Question & Answer Area */}
-          <div className="flex-1 grid gap-5 p-5 overflow-hidden" style={{ gridTemplateColumns: '1fr 350px' }}>
-            
-            {/* Left/Center: Question Card with Avatar Video & Voice Stage */}
-            <div className="flex flex-col gap-4 min-h-0 h-full">
-              {q && (
-                <motion.div
-                  key={`q-${currentQIdx}`}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                  onAnimationComplete={handleQuestionRevealed}
-                  className="flex flex-col gap-4 flex-1 min-h-0"
-                >
-                  {/* Top Question Card with AI Interviewer Avatar Video */}
-                  <div className="bg-white rounded-3xl border border-blue-100 p-5 shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
-                      {/* Alex — AI Interviewer Avatar Video */}
-                      <div
-                        className="relative rounded-2xl overflow-hidden shrink-0 w-full sm:w-[220px] aspect-[4/3] border transition-all duration-500 bg-slate-950 shadow-sm"
-                        style={{
-                          borderColor: aiSpeaking ? 'rgba(139,92,246,0.5)' : 'rgba(46,155,218,0.3)',
-                          boxShadow: aiSpeaking ? '0 0 0 3px rgba(139,92,246,0.18), 0 12px 24px -10px rgba(139,92,246,0.45)' : 'none',
-                        }}
-                      >
-                        <video
-                          ref={avatarVideoRef}
-                          autoPlay
-                          loop
-                          muted={true}
-                          playsInline
-                          crossOrigin="anonymous"
-                          onError={(e) => console.warn('[LiveAssessmentCandidate] Avatar video load error:', e)}
-                          className="absolute inset-0 w-full h-full object-cover z-0"
-                        >
-                          <source src="/interviewer-avatar.mp4" type="video/mp4" />
-                        </video>
-
-                        <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 bg-black/50 backdrop-blur-sm rounded-full px-2 py-0.5">
-                          <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-                          <span className="text-white text-[9px] font-extrabold tracking-wide">LIVE AI</span>
-                        </div>
-
-                        <div className={`absolute top-2 right-2 z-20 rounded-full px-2 py-0.5 text-[9.5px] font-bold text-white shadow-sm ${aiSpeaking ? 'bg-violet-600' : 'bg-[#2E9BDA]'}`}>
-                          {aiSpeaking ? "AI'S TURN" : 'YOUR TURN'}
-                        </div>
-
-                        <div className="absolute bottom-2 left-2 right-2 z-20 bg-black/45 backdrop-blur-sm rounded-xl px-2.5 py-1.5 border border-white/10 flex items-center justify-between">
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-bold text-white leading-tight truncate">Alex</p>
-                            <p className="text-[9.5px] text-slate-300 font-medium">AI Technical Interviewer</p>
-                          </div>
-                          {aiSpeaking && (
-                            <div className="flex items-center gap-0.5">
-                              <span className="w-1 h-3 rounded-full bg-violet-400 animate-pulse" />
-                              <span className="w-1 h-4 rounded-full bg-violet-300 animate-pulse delay-75" />
-                              <span className="w-1 h-2 rounded-full bg-violet-400 animate-pulse delay-150" />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Question Details */}
-                      <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5 self-stretch">
-                        <div>
-                          <div className="flex items-center gap-2 mb-2">
-                            <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${diffCfg.color} ${diffCfg.bg} ${diffCfg.border}`}>
-                              {diffCfg.label.toUpperCase()}
-                            </span>
-                            <span className="text-[10.5px] font-bold text-blue-900/40">{(q.category || 'TECHNICAL').toUpperCase()}</span>
-                            <span className="ml-auto font-mono text-[11px] text-blue-900/40 font-bold">Q{currentQIdx + 1} / {totalQ}</span>
-                          </div>
-                          <h1 className="text-[16.5px] sm:text-[17.5px] font-bold text-blue-950 leading-relaxed">{q.text}</h1>
-                        </div>
-
-                        <div className="flex items-center gap-3 pt-2.5 mt-2 border-t border-blue-50/80">
-                          {tts.supported && (
-                            <button
-                              onClick={repeatQuestion}
-                              title="Replay question"
-                              className="h-8 px-3 rounded-xl border border-blue-200 text-[#1d6fa5] hover:bg-blue-50/70 font-semibold text-[11.5px] flex items-center gap-1.5 transition-all cursor-pointer"
-                            >
-                              <Repeat className="h-3.5 w-3.5" /> Replay Question Audio
-                            </button>
-                          )}
-                          {aiSpeaking && (
-                            <span className="text-[11px] font-semibold text-violet-600 flex items-center gap-1.5">
-                              <span className="h-1.5 w-1.5 rounded-full bg-violet-500 animate-ping" />
-                              Speaking question...
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Spoken Assessment Workspace — 100% Dedicated to Spoken Voice Evaluation */}
-                  <div className="bg-white rounded-3xl border border-blue-100 flex flex-col flex-1 min-h-0 overflow-hidden shadow-sm">
-                    {/* Urgency Progress Line */}
-                    <div className="h-[3px] bg-blue-50 w-full">
-                      <motion.div
-                        animate={{ width: `${Math.max(0, 100 - pct)}%` }}
-                        transition={{ duration: 1, ease: 'linear' }}
-                        className={`h-full ${urgent ? 'bg-rose-500' : 'bg-blue-600'}`}
-                      />
-                    </div>
-
-                    {/* Stage Header */}
-                    <div className="px-5 py-3 flex items-center justify-between border-b border-blue-50">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-extrabold text-blue-950 uppercase tracking-wider">
-                          Spoken Assessment
-                        </span>
-                        <span className="text-[11px] font-bold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">
-                          Voice Mode Active
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-1.5 bg-slate-50 border border-blue-100 rounded-full px-3 py-1">
-                          <Clock size={12} className="text-slate-400" />
-                          <span className={`font-mono text-xs font-bold tabular-nums ${timerColor}`}>
-                            {fmt(remaining)}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-blue-900/35 font-semibold">
-                          {(answerText.trim() ? answerText.trim().split(/\s+/).length : 0)} words • {answerText.length} chars
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Center Glowing Mic Button & Concentric Waves Stage */}
-                    <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5 relative overflow-hidden">
-                      <div className="w-full max-w-lg flex flex-col items-center justify-center my-auto">
-                        
-                        {/* Center Mic Button with Ripple Waves */}
-                        <div className="relative flex items-center justify-center h-36 w-36 mb-2">
-                          <AnimatePresence>
-                            {stt?.listening && (
-                              <>
-                                <motion.div
-                                  key="wave-1"
-                                  initial={{ scale: 0.9, opacity: 0.7 }}
-                                  animate={{ scale: [1, 1.45, 1.7], opacity: [0.6, 0.25, 0] }}
-                                  transition={{ duration: 2, repeat: Infinity, ease: 'easeOut' }}
-                                  className="absolute inset-0 rounded-full bg-rose-500/20 blur-sm pointer-events-none"
-                                />
-                                <motion.div
-                                  key="wave-2"
-                                  initial={{ scale: 0.9, opacity: 0.7 }}
-                                  animate={{ scale: [1, 1.3, 1.5], opacity: [0.5, 0.2, 0] }}
-                                  transition={{ duration: 2, repeat: Infinity, delay: 0.6, ease: 'easeOut' }}
-                                  className="absolute inset-0 rounded-full bg-rose-500/15 blur-xs pointer-events-none"
-                                />
-                              </>
-                            )}
-                          </AnimatePresence>
-
-                          {/* Ambient Circular Halo */}
-                          <div
-                            className={`absolute w-28 h-28 rounded-full blur-xl transition-all duration-500 ${
-                              stt?.listening ? 'bg-rose-400/25' : 'bg-slate-200/50'
-                            }`}
-                          />
-
-                          {/* Interactive Center Mic Button */}
-                          <motion.button
-                            type="button"
-                            whileHover={{ scale: aiSpeaking ? 1 : 1.05 }}
-                            whileTap={{ scale: aiSpeaking ? 1 : 0.95 }}
-                            disabled={aiSpeaking || phase === CANDIDATE_PHASE.SUBMITTING_QUESTION}
-                            onClick={stt?.toggleListening}
-                            className={`relative z-10 w-20 h-20 rounded-full flex flex-col items-center justify-center transition-all duration-300 shadow-lg cursor-pointer ${
-                              stt?.listening
-                                ? 'bg-rose-600 text-white shadow-rose-500/30 ring-4 ring-rose-200 animate-pulse'
-                                : 'bg-white border-2 border-slate-200 text-blue-600 shadow-xs hover:border-blue-400 hover:shadow-md'
-                            } disabled:opacity-40 disabled:cursor-not-allowed`}
-                          >
-                            <Mic className={`h-8 w-8 transition-transform duration-300 ${stt?.listening ? 'scale-110' : ''}`} />
-                          </motion.button>
-                        </div>
-
-                        {/* Dynamic Sound Waveform Bars when recording */}
-                        {stt?.listening ? (
-                          <div className="flex items-center gap-1.5 h-6 mb-3">
-                            {[12, 22, 16, 28, 14, 26, 18, 24, 15].map((h, i) => (
-                              <motion.span
-                                key={i}
-                                animate={{
-                                  height: [`${h * 0.4}px`, `${h}px`, `${h * 0.3}px`],
-                                }}
-                                transition={{
-                                  repeat: Infinity,
-                                  duration: 0.6 + (i % 3) * 0.15,
-                                  ease: 'easeInOut',
-                                }}
-                                className="w-[3px] rounded-full bg-rose-500"
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-[13px] font-bold text-blue-950 mb-3 tracking-tight">
-                            {aiSpeaking ? 'Alex is speaking...' : 'Click microphone to speak your answer'}
-                          </p>
-                        )}
-
-                        {/* Live Streaming Spoken Preview Card — Instant 0ms Word Streaming */}
-                        <div className="w-full rounded-2xl bg-slate-50/90 border border-blue-100/70 p-4 max-h-[120px] overflow-y-auto text-center shadow-inner">
-                          {answerText.trim() || (stt?.listening && stt?.transcript) ? (
-                            <p className="text-[13px] text-blue-950 font-medium leading-relaxed italic">
-                              "{answerText ? <span>{answerText} </span> : null}
-                              {stt?.transcript ? (
-                                <span className="text-violet-600 font-semibold underline decoration-violet-300">
-                                  {stt.transcript}
-                                </span>
-                              ) : null}"
-                            </p>
-                          ) : stt?.listening ? (
-                            <p className="text-[12px] text-violet-600 font-semibold animate-pulse">
-                              Listening... speak your response clearly
-                            </p>
-                          ) : (
-                            <p className="text-[12px] text-blue-900/40 font-medium">
-                              Tap the microphone button above to start answering verbally. Words stream in real time.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Bottom Action Bar */}
-                    <div className="px-5 py-3.5 border-t border-blue-50 bg-slate-50/60 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        {stt?.supported && (
-                          <button
-                            type="button"
-                            disabled={aiSpeaking || phase === CANDIDATE_PHASE.SUBMITTING_QUESTION}
-                            onClick={stt.toggleListening}
-                            className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                              stt?.listening
-                                ? 'border-rose-300 bg-rose-50 text-rose-600'
-                                : 'border-blue-200 bg-white text-blue-900/60 hover:border-blue-300 hover:bg-blue-50/50'
-                            } disabled:opacity-40 disabled:cursor-not-allowed`}
-                          >
-                            <Repeat className="h-3.5 w-3.5" />
-                            <span>{stt?.listening ? 'Stop Recording' : 'Speak Again'}</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAnswerText('')
-                            stt?.resetTranscript?.()
-                          }}
-                          disabled={!answerText.trim() && !stt?.transcript}
-                          className="h-9 px-3.5 rounded-xl border border-blue-200 bg-white text-blue-900/50 text-xs font-bold hover:border-blue-300 hover:text-rose-600 disabled:opacity-40 transition-all cursor-pointer"
-                        >
-                          Clear Answer
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleSubmitAnswer({
-                            answerText: answerText.trim() || stt?.transcript || '',
-                            answerSource: 'voice',
-                          })
-                        }
-                        disabled={
-                          (answerText.trim().length < 5 && !(stt?.transcript && stt.transcript.length >= 5)) ||
-                          aiSpeaking ||
-                          phase === CANDIDATE_PHASE.SUBMITTING_QUESTION
-                        }
-                        className="h-10 px-6 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 shadow-xs disabled:opacity-40 transition-all cursor-pointer inline-flex items-center gap-1.5"
-                      >
-                        {phase === CANDIDATE_PHASE.SUBMITTING_QUESTION ? (
-                          <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Submitting...</>
-                        ) : isLastQ ? (
-                          <>Submit &amp; Finish Assessment <ArrowRight className="h-3.5 w-3.5" /></>
-                        ) : (
-                          <>Submit &amp; Next Question <ArrowRight className="h-3.5 w-3.5" /></>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </div>
-
-            {/* Right rail: Candidate Proctoring Station ONLY (Camera at the very top, zero scroll lag) */}
-            <div className="flex flex-col gap-3 h-full min-h-0 overflow-hidden">
-              <div className="bg-white rounded-3xl border border-blue-100 p-3.5 flex flex-col gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] h-full overflow-hidden">
-                <div className="flex items-center justify-between border-b border-blue-50 pb-2.5 shrink-0">
-                  <span className="text-[11px] font-extrabold text-blue-900/50 uppercase tracking-wider inline-flex items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#2E9BDA]" /> Candidate Camera &amp; Proctoring
-                  </span>
-                  <span className="font-mono text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> LIVE
-                  </span>
-                </div>
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  <DetectionPanel
-                    detectionStatus={detectionStatus}
-                    videoRef={videoRef}
-                    canvasRef={canvasRef}
-                    warningCount={cheatingData.warning_count}
-                    maxWarnings={MAX_WARNINGS}
-                    cheatingScore={cheatingData.score}
-                    hideIntegrity={true}
-                  />
-                </div>
-              </div>
-            </div>
-
-          </div>
+          <ProctoringRightSidebar
+            cheatingData={cheatingData}
+            maxWarnings={MAX_WARNINGS}
+            detectionStatus={detectionStatus}
+            videoRef={videoRef}
+            canvasRef={canvasRef}
+            blindAssessment={true}
+          />
         </div>
       </div>
     </ImmersiveShell>

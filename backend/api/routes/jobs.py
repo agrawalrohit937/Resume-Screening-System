@@ -85,7 +85,7 @@ def _serialize_job_item(
     fallback_company: str = "Unknown Company",
 ) -> Dict[str, Any]:
     """Serialize a job dict/ORM payload into a clean, consistent feed/detail response."""
-    job_id_str = str(d.get("id") or d.get("_id") or "")
+    job_id_str = str(d.get("id") or d.get("id") or "")
     is_ext = bool(d.get("is_external") in [True, "true", "True", 1])
     apply_url = d.get("external_apply_url") or d.get("apply_url") or None
     comp_logo = (
@@ -197,7 +197,7 @@ async def get_my_applications(current_user: UserModel = Depends(get_current_user
         async with get_pg_session_factory()() as session:
             for j in (await session.execute(select(Job).where(Job.id.in_(list(job_ids_set))))).scalars().all():
                 d = {c.name: getattr(j, c.name) for c in Job.__table__.columns}
-                d["_id"] = d.get("id")
+                d["id"] = d.get("id")
                 jobs_map[str(j.id)] = d
             company_names = {j.get("company_name", "").strip() for j in jobs_map.values() if j.get("company_name")}
             if company_names:
@@ -213,7 +213,7 @@ async def get_my_applications(current_user: UserModel = Depends(get_current_user
             comp_name = job_doc.get("company_name", "Unknown Company")
             comp_doc = company_map.get(comp_name.strip().lower()) if comp_name else None
             job_info = {
-                "id": str(job_doc["_id"]),
+                "id": str(job_doc["id"]),
                 "title": job_doc.get("title", "Unknown Role"),
                 "company_name": comp_name,
                 "location": job_doc.get("location", "Remote"),
@@ -225,7 +225,7 @@ async def get_my_applications(current_user: UserModel = Depends(get_current_user
                 "department": job_doc.get("department"),
             }
         results.append({
-            "id": str(app["_id"]),
+            "id": str(app["id"]),
             "job_id": job_id,
             "resume_id": app.get("resume_id", ""),
             "match_score": app.get("match_score"),
@@ -310,7 +310,7 @@ async def get_jobs_by_company(
         res = []
         for j in (await sess.execute(stmt)).scalars().all():
             d = {c.name: getattr(j, c.name) for c in Job.__table__.columns}
-            d["_id"] = d.get("id")
+            d["id"] = d.get("id")
             res.append(d)
         return res
 
@@ -422,7 +422,7 @@ async def match_job_ats(
         min_years=job_doc.get("min_years"),
     )
     target_resume_id = getattr(target_resume, "id", None) or (
-        target_resume.get("_id") if isinstance(target_resume, dict) else str(target_resume)
+        target_resume.get("id") if isinstance(target_resume, dict) else str(target_resume)
     )
 
     return {
@@ -474,7 +474,7 @@ async def apply_to_job(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please upload a parsed resume before applying to jobs.")
 
     target_resume_id = getattr(target_resume, "id", None) or (
-        target_resume.get("_id") if isinstance(target_resume, dict) else str(target_resume)
+        target_resume.get("id") if isinstance(target_resume, dict) else str(target_resume)
     )
     resume_payload = _extract_resume_payload(raw_parsed)
 
@@ -550,7 +550,7 @@ async def apply_to_job(
     }
     created_app = await job_repo.create_candidate_application(app_doc)
     await job_repo.increment_applicant_count(job_id, 1)
-    app_id_res = str(created_app.get("id") or created_app.get("_id") or "")
+    app_id_res = str(created_app.get("id") or created_app.get("id") or "")
 
     return ApplicationResponse(
         id=app_id_res,

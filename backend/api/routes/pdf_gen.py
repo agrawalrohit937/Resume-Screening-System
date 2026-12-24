@@ -12,7 +12,7 @@ from schemas.resume_schema import ResumeStatus
 from schemas.user_schema import UserModel
 from repositories.resume_repo import ResumeRepository
 from services.pdf_generator_service import PDFGeneratorService
-from utils.validators import validate_object_id
+from utils.validators import validate_document_id
 
 router = APIRouter()
 
@@ -37,7 +37,7 @@ async def generate_resume_pdf(
     Generate an ATS-friendly resume PDF from parsed resume data.
     Uploads the PDF to Cloudinary and returns the public URL.
     """
-    validate_object_id(payload.resume_id, "resume_id")
+    validate_document_id(payload.resume_id, "resume_id")
     resume = await resume_repo.get_by_id_and_user(payload.resume_id, str(current_user.id))
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")

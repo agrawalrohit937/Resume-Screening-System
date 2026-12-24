@@ -48,13 +48,13 @@ def _reciprocal_rank_fusion(
     b_ranks: Dict[str, int] = {}
 
     for rank, doc in enumerate(vector_ranked, start=1):
-        doc_id = str(doc.get("_id") or doc.get("id") or doc.get("chunk_index"))
+        doc_id = str(doc.get("id") or doc.get("id") or doc.get("chunk_index"))
         doc_map[doc_id] = doc
         v_ranks[doc_id] = rank
         scores[doc_id] = scores.get(doc_id, 0.0) + (1.0 / (k + rank))
 
     for rank, doc in enumerate(bm25_ranked, start=1):
-        doc_id = str(doc.get("_id") or doc.get("id") or doc.get("chunk_index"))
+        doc_id = str(doc.get("id") or doc.get("id") or doc.get("chunk_index"))
         doc_map[doc_id] = doc
         b_ranks[doc_id] = rank
         scores[doc_id] = scores.get(doc_id, 0.0) + (1.0 / (k + rank))
@@ -288,7 +288,7 @@ class CopilotRetriever:
 
             results.append(
                 RetrievedChunk(
-                    chunk_id=str(c.get("_id") or c.get("id") or c.get("chunk_index")),
+                    chunk_id=str(c.get("id") or c.get("id") or c.get("chunk_index")),
                     source_type=c.get("source_type") or "document",
                     source_id=str(c.get("source_id") or ""),
                     chunk_index=int(c.get("chunk_index") or 0),

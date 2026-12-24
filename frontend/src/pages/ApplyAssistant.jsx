@@ -177,7 +177,7 @@ export default function ApplyAssistant() {
           data.resumes.find((r) => r.status === 'parsed') ||
           data.resumes[0];
         if (primary) {
-          const validId = primary.id || primary._id;
+          const validId = primary.id;
           setResumeId(validId);
           return validId;
         }
