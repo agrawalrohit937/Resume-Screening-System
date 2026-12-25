@@ -32,6 +32,23 @@ class CreateSessionRequest(BaseModel):
     job_description: Optional[str] = None
 
 
+class SubmitAnswerRequest(BaseModel):
+    question_id: Optional[int] = None
+    question_text: str = ""
+    category: str = "technical"
+    answer: str = ""
+    answer_source: str = "spoken"
+    time_taken_secs: int = 0
+    reattempted: bool = False
+    is_followup: bool = False
+    voice_pauses: int = 0
+    speech_rate_wpm: float = 0.0
+
+
+class CompleteSessionRequest(BaseModel):
+    total_time_secs: int = 0
+
+
 def _bad_pdf(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
@@ -154,6 +171,145 @@ async def get_history(
     return {"sessions": history, "total": len(history)}
 
 
+async def _evaluate_and_save_answer(
+    *,
+    thread_id: str,
+    session_doc: dict,
+    data: dict,
+    is_magic: bool,
+    save_answer_fn,
+    on_chunk=None,
+):
+    """Run LangGraph turn evaluation and persist answer document."""
+    turn_out = await run_interview_turn(
+        session_id=thread_id,
+        job_title=session_doc.get("job_title", "Software Engineer"),
+        difficulty=session_doc.get("difficulty", "medium"),
+        question_id=data.get("question_id"),
+        question_text=data.get("question_text", ""),
+        category=data.get("category", "technical"),
+        answer=data.get("answer", ""),
+        voice_pauses=int(data.get("voice_pauses", 0) or 0),
+        speech_rate_wpm=float(data.get("speech_rate_wpm", 0.0) or 0.0),
+        is_followup=bool(data.get("is_followup", False)),
+        on_chunk=on_chunk,
+    )
+    ev = turn_out["evaluation"]
+    followup_q = turn_out["follow_up_question"]
+    answer_doc = {
+        "question_id": data.get("question_id"),
+        "question_text": data.get("question_text", ""),
+        "category": data.get("category", "technical"),
+        "user_answer": data.get("answer", ""),
+        "answer_source": data.get("answer_source", "voice" if is_magic else "spoken"),
+        "time_taken_secs": int(data.get("time_taken_secs", 0) or 0),
+        "reattempted": bool(data.get("reattempted", False)),
+        "is_followup": bool(data.get("is_followup", False)),
+        "ai_score": ev.get("overall_score", 0),
+        "relevance_score": ev.get("relevance_score", 0),
+        "clarity_score": ev.get("clarity_score", 0),
+        "confidence_score": ev.get("confidence_score", 0),
+        "filler_word_count": ev.get("filler_word_count", 0),
+        "ai_feedback": ev.get("feedback", ""),
+        "improvement_tips": ev.get("improvement_tips", []),
+        "keywords_found": ev.get("keywords_found", []),
+        "keywords_missing": ev.get("keywords_missing", []),
+        "grade": ev.get("grade", "N/A"),
+        "ideal_answer_summary": ev.get("ideal_answer_summary", ""),
+        "evaluated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await save_answer_fn(answer_doc)
+    return ev, followup_q
+
+
+async def _finalize_session_summary(
+    *,
+    session_doc: dict,
+    total_time_secs: int,
+    refresh_doc_fn,
+    complete_fn,
+):
+    """Compute aggregate scores, generate executive summary, and mark session completed."""
+    fresh_doc = await refresh_doc_fn() or session_doc
+    answers = fresh_doc.get("answers", [])
+    scores = [a.get("ai_score", 0) for a in answers if a.get("ai_score") is not None]
+    conf = [a.get("confidence_score", 0) for a in answers]
+    clar = [a.get("clarity_score", 0) for a in answers]
+    relev = [a.get("relevance_score", 0) for a in answers]
+    avg_score = sum(scores) / len(scores) if scores else 0
+    qa_pairs = [{"question": a["question_text"], "answer": a["user_answer"], "score": a.get("ai_score", 0)} for a in answers]
+
+    summary = await _eval_svc.generate_session_summary(
+        job_title=fresh_doc.get("job_title", ""),
+        qa_pairs=qa_pairs,
+        overall_score=avg_score,
+        cheating_score=fresh_doc.get("cheating_score", 0),
+    )
+    overall_data = {
+        "overall_score": round(avg_score, 1),
+        "avg_confidence": round(sum(conf) / len(conf), 1) if conf else 0,
+        "avg_clarity": round(sum(clar) / len(clar), 1) if clar else 0,
+        "avg_relevance": round(sum(relev) / len(relev), 1) if relev else 0,
+        "strengths": summary.get("top_strengths", []),
+        "weaknesses": summary.get("critical_gaps", []),
+        "summary": summary.get("executive_summary", ""),
+        "session_summary": summary,
+        "total_time_secs": int(total_time_secs or 0),
+    }
+    completed = await complete_fn(overall_data)
+    return completed, summary
+
+
+@router.post("/sessions/{session_id}/answer")
+async def submit_answer_http(
+    session_id: str,
+    payload: SubmitAnswerRequest,
+    user: UserModel = Depends(get_current_user),
+    svc: LiveInterviewService = Depends(get_svc),
+):
+    """HTTP fallback for submitting & evaluating an answer when WebSocket is unavailable."""
+    user_id = str(user.id)
+    session_doc = await svc.get_session(session_id, user_id)
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    ev, followup_q = await _evaluate_and_save_answer(
+        thread_id=session_id,
+        session_doc=session_doc,
+        data=payload.model_dump(),
+        is_magic=False,
+        save_answer_fn=lambda doc: svc.save_answer(session_id, user_id, doc),
+    )
+    return {
+        "success": True,
+        "question_id": payload.question_id,
+        "evaluation": ev,
+        "follow_up_question": followup_q,
+    }
+
+
+@router.post("/sessions/{session_id}/complete")
+async def complete_session_http(
+    session_id: str,
+    payload: CompleteSessionRequest,
+    user: UserModel = Depends(get_current_user),
+    svc: LiveInterviewService = Depends(get_svc),
+):
+    """HTTP fallback for completing a live interview session."""
+    user_id = str(user.id)
+    session_doc = await svc.get_session(session_id, user_id)
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    completed, summary = await _finalize_session_summary(
+        session_doc=session_doc,
+        total_time_secs=payload.total_time_secs,
+        refresh_doc_fn=lambda: svc.get_session(session_id, user_id),
+        complete_fn=lambda overall: svc.complete_session(session_id, user_id, overall),
+    )
+    return {"success": True, "session": completed, "summary": summary}
+
+
 async def handle_interview_ws(
     websocket: WebSocket,
     *,
@@ -180,65 +336,39 @@ async def handle_interview_ws(
                 await websocket.send_json({"type": "pong", "req_id": req_id, "ts": datetime.now(timezone.utc).isoformat()})
 
             elif msg_type == "submit_answer":
-                async def _send_chunk(chunk: str):
-                    await websocket.send_json({"type": "question_chunk", "req_id": req_id, "chunk": chunk})
+                try:
+                    async def _send_chunk(chunk: str):
+                        await websocket.send_json({"type": "question_chunk", "req_id": req_id, "chunk": chunk})
 
-                turn_out = await run_interview_turn(
-                    session_id=thread_id,
-                    job_title=session_doc.get("job_title", "Software Engineer"),
-                    difficulty=session_doc.get("difficulty", "medium"),
-                    question_id=data.get("question_id"),
-                    question_text=data.get("question_text", ""),
-                    category=data.get("category", "technical"),
-                    answer=data.get("answer", ""),
-                    voice_pauses=int(data.get("voice_pauses", 0) or 0),
-                    speech_rate_wpm=float(data.get("speech_rate_wpm", 0.0) or 0.0),
-                    is_followup=bool(data.get("is_followup", False)),
-                    on_chunk=_send_chunk,
-                )
-                ev = turn_out["evaluation"]
-                followup_q = turn_out["follow_up_question"]
-                answer_doc = {
-                    "question_id": data.get("question_id"),
-                    "question_text": data.get("question_text", ""),
-                    "category": data.get("category", "technical"),
-                    "user_answer": data.get("answer", ""),
-                    "answer_source": data.get("answer_source", "voice" if is_magic else "spoken"),
-                    "time_taken_secs": int(data.get("time_taken_secs", 0) or 0),
-                    "reattempted": bool(data.get("reattempted", False)),
-                    "is_followup": bool(data.get("is_followup", False)),
-                    "ai_score": ev.get("overall_score", 0),
-                    "relevance_score": ev.get("relevance_score", 0),
-                    "clarity_score": ev.get("clarity_score", 0),
-                    "confidence_score": ev.get("confidence_score", 0),
-                    "filler_word_count": ev.get("filler_word_count", 0),
-                    "ai_feedback": ev.get("feedback", ""),
-                    "improvement_tips": ev.get("improvement_tips", []),
-                    "keywords_found": ev.get("keywords_found", []),
-                    "keywords_missing": ev.get("keywords_missing", []),
-                    "grade": ev.get("grade", "N/A"),
-                    "ideal_answer_summary": ev.get("ideal_answer_summary", ""),
-                    "evaluated_at": datetime.now(timezone.utc).isoformat(),
-                }
-                await save_answer_fn(answer_doc)
-                if is_magic:
-                    await websocket.send_json({
-                        "type": "answer_result",
-                        "req_id": req_id,
-                        "success": True,
-                        "question_id": data.get("question_id"),
-                        "follow_up_question": followup_q,
-                        "message": "Answer recorded securely",
-                    })
-                else:
-                    await websocket.send_json({
-                        "type": "answer_result",
-                        "req_id": req_id,
-                        "success": True,
-                        "question_id": data.get("question_id"),
-                        "evaluation": ev,
-                        "follow_up_question": followup_q,
-                    })
+                    ev, followup_q = await _evaluate_and_save_answer(
+                        thread_id=thread_id,
+                        session_doc=session_doc,
+                        data=data,
+                        is_magic=is_magic,
+                        save_answer_fn=save_answer_fn,
+                        on_chunk=_send_chunk,
+                    )
+                    if is_magic:
+                        await websocket.send_json({
+                            "type": "answer_result",
+                            "req_id": req_id,
+                            "success": True,
+                            "question_id": data.get("question_id"),
+                            "follow_up_question": followup_q,
+                            "message": "Answer recorded securely",
+                        })
+                    else:
+                        await websocket.send_json({
+                            "type": "answer_result",
+                            "req_id": req_id,
+                            "success": True,
+                            "question_id": data.get("question_id"),
+                            "evaluation": ev,
+                            "follow_up_question": followup_q,
+                        })
+                except Exception as turn_err:
+                    logger.exception("WebSocket submit_answer failed", thread_id=thread_id, error=str(turn_err))
+                    await websocket.send_json({"type": "error", "req_id": req_id, "detail": str(turn_err)})
 
             elif msg_type == "cheat_event":
                 event = {
@@ -251,50 +381,33 @@ async def handle_interview_ws(
                 await websocket.send_json({"type": "cheat_ack", "req_id": req_id, "success": True, **result})
 
             elif msg_type == "complete_session":
-                fresh_doc = await refresh_doc_fn() or session_doc
-                answers = fresh_doc.get("answers", [])
-                scores = [a.get("ai_score", 0) for a in answers if a.get("ai_score") is not None]
-                conf = [a.get("confidence_score", 0) for a in answers]
-                clar = [a.get("clarity_score", 0) for a in answers]
-                relev = [a.get("relevance_score", 0) for a in answers]
-                avg_score = sum(scores) / len(scores) if scores else 0
-                qa_pairs = [{"question": a["question_text"], "answer": a["user_answer"], "score": a.get("ai_score", 0)} for a in answers]
-
-                summary = await _eval_svc.generate_session_summary(
-                    job_title=fresh_doc.get("job_title", ""),
-                    qa_pairs=qa_pairs,
-                    overall_score=avg_score,
-                    cheating_score=fresh_doc.get("cheating_score", 0),
-                )
-                overall_data = {
-                    "overall_score": round(avg_score, 1),
-                    "avg_confidence": round(sum(conf) / len(conf), 1) if conf else 0,
-                    "avg_clarity": round(sum(clar) / len(clar), 1) if clar else 0,
-                    "avg_relevance": round(sum(relev) / len(relev), 1) if relev else 0,
-                    "strengths": summary.get("top_strengths", []),
-                    "weaknesses": summary.get("critical_gaps", []),
-                    "summary": summary.get("executive_summary", ""),
-                    "session_summary": summary,
-                    "total_time_secs": int(data.get("total_time_secs", 0) or 0),
-                }
-                completed = await complete_fn(overall_data)
-                if is_magic:
-                    await websocket.send_json({
-                        "type": "session_completed",
-                        "req_id": req_id,
-                        "success": True,
-                        "blind_submitted": True,
-                        "message": "Assessment securely submitted to the hiring team.",
-                        "completed_at": datetime.now(timezone.utc).isoformat(),
-                    })
-                else:
-                    await websocket.send_json({
-                        "type": "session_completed",
-                        "req_id": req_id,
-                        "success": True,
-                        "session": completed,
-                        "summary": summary,
-                    })
+                try:
+                    completed, summary = await _finalize_session_summary(
+                        session_doc=session_doc,
+                        total_time_secs=int(data.get("total_time_secs", 0) or 0),
+                        refresh_doc_fn=refresh_doc_fn,
+                        complete_fn=complete_fn,
+                    )
+                    if is_magic:
+                        await websocket.send_json({
+                            "type": "session_completed",
+                            "req_id": req_id,
+                            "success": True,
+                            "blind_submitted": True,
+                            "message": "Assessment securely submitted to the hiring team.",
+                            "completed_at": datetime.now(timezone.utc).isoformat(),
+                        })
+                    else:
+                        await websocket.send_json({
+                            "type": "session_completed",
+                            "req_id": req_id,
+                            "success": True,
+                            "session": completed,
+                            "summary": summary,
+                        })
+                except Exception as comp_err:
+                    logger.exception("WebSocket complete_session failed", thread_id=thread_id, error=str(comp_err))
+                    await websocket.send_json({"type": "error", "req_id": req_id, "detail": str(comp_err)})
 
             else:
                 await websocket.send_json({"type": "error", "req_id": req_id, "detail": f"Unknown message type: {msg_type}"})

@@ -130,7 +130,15 @@ export function useInterviewSession() {
         speech_rate_wpm: speechRate,
       };
 
-      const data = await ws.sendRequest('submit_answer', payload)
+      let data
+      try {
+        if (!ws.connected) throw new Error('WebSocket not connected')
+        data = await ws.sendRequest('submit_answer', payload)
+      } catch (wsErr) {
+        console.warn('[Interview] WS submit_answer failed, falling back to HTTP:', wsErr?.message || wsErr)
+        const resp = await api.post(`${BASE}/sessions/${session.session_id}/answer`, payload)
+        data = resp.data
+      }
 
       setCurrentEval(data.evaluation || {})
       setAnswers((prev) => {
@@ -156,7 +164,15 @@ export function useInterviewSession() {
         if (isLastQ) {
           setLoading(true)
           try {
-            const reportData = await ws.sendRequest('complete_session', { total_time_secs: timeElapsed })
+            let reportData
+            try {
+              if (!ws.connected) throw new Error('WebSocket not connected')
+              reportData = await ws.sendRequest('complete_session', { total_time_secs: timeElapsed })
+            } catch (wsErr) {
+              console.warn('[Interview] WS complete_session failed, falling back to HTTP:', wsErr?.message || wsErr)
+              const resp = await api.post(`${BASE}/sessions/${session.session_id}/complete`, { total_time_secs: timeElapsed })
+              reportData = resp.data
+            }
             setSessionReport(reportData)
             setPhase(SESSION_PHASE.REPORT)
           } catch (err) {
@@ -171,8 +187,10 @@ export function useInterviewSession() {
           setPhase(SESSION_PHASE.ACTIVE)
         }
       }
+      return true
     } catch (err) {
       toast.error('Evaluation failed'); setPhase(SESSION_PHASE.ACTIVE);
+      return false
     }
   }, [currentQ, session, questionTimer, questionStartAt, activeFollowUp, isLastQ, timeElapsed, ws, answers])
 
@@ -264,7 +282,14 @@ export function useInterviewSession() {
     if (!session?.session_id) return
     setLoading(true)
     try {
-      const data = await ws.sendRequest('complete_session', { total_time_secs: timeElapsed })
+      let data
+      try {
+        if (!ws.connected) throw new Error('WebSocket not connected')
+        data = await ws.sendRequest('complete_session', { total_time_secs: timeElapsed })
+      } catch (wsErr) {
+        const resp = await api.post(`${BASE}/sessions/${session.session_id}/complete`, { total_time_secs: timeElapsed })
+        data = resp.data
+      }
       setSessionReport(data); setPhase(SESSION_PHASE.REPORT);
     } catch (err) { toast.error('Failed to generate report') }
     finally { setLoading(false) }
