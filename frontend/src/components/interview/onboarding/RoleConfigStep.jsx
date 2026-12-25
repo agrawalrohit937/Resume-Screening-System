@@ -3,16 +3,17 @@ import { motion } from 'framer-motion'
 import {
   Briefcase, Sliders, Sparkles, ArrowRight, Target,
   Crosshair, Rocket, Search, Bot, Clock, List, Check, Loader2,
-  FileText, Upload, X, AlertCircle
+  FileText, Upload, X, AlertCircle, Lock
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../../services/api'
+import { useAuth } from '../../../context/AuthContext'
 import FlowStepper from './FlowStepper'
 
 const DIFFICULTIES = [
-  { id: 'easy', label: 'Warm-up', sub: 'Great for building confidence · 4 Qs.', numQuestions: 4, time: 2, icon: Target, color: 'text-emerald-500', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-  { id: 'medium', label: 'Real Interview', sub: 'Realistic experience for preparation · 8 Qs.', numQuestions: 8, time: 3, icon: Crosshair, color: 'text-[#2E9BDA]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]', recommended: true },
-  { id: 'hard', label: 'Challenge', sub: 'High pressure, advanced questions · 8 Qs.', numQuestions: 8, time: 4, icon: Rocket, color: 'text-rose-500', bg: 'bg-rose-50', border: 'border-rose-200' },
+  { id: 'easy', label: 'Warm-up', sub: 'Great for building confidence · 4 Qs.', numQuestions: 4, time: 2, icon: Target, color: 'text-emerald-500', bg: 'bg-emerald-50', border: 'border-emerald-200', premiumOnly: false },
+  { id: 'medium', label: 'Real Interview', sub: 'Realistic experience for preparation · 8 Qs.', numQuestions: 8, time: 3, icon: Crosshair, color: 'text-[#2E9BDA]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]', recommended: true, premiumOnly: true },
+  { id: 'hard', label: 'Challenge', sub: 'High pressure, advanced questions · 8 Qs.', numQuestions: 8, time: 4, icon: Rocket, color: 'text-rose-500', bg: 'bg-rose-50', border: 'border-rose-200', premiumOnly: true },
 ]
 
 const POPULAR_ROLES = ['Python Backend', 'AI Engineer', 'ML Engineer', 'Data Scientist', 'Frontend', 'Full Stack']
@@ -29,11 +30,19 @@ const fadeUp = {
 }
 
 export default function RoleConfigStep({ onContinue, loading, navState }) {
+  const { user } = useAuth()
+  const userPlan = String(user?.plan || 'free').trim().toLowerCase()
+  const isPremium = Boolean(
+    user?.role === 'admin' ||
+    user?.role === 'platform_admin' ||
+    (userPlan === 'premium' && user?.subscription_active)
+  )
+
   const [form, setForm] = useState({
     job_title: navState?.job_title || '',
-    difficulty: 'medium',
+    difficulty: isPremium ? 'medium' : 'easy',
     interview_type: 'mixed',
-    num_questions: 8,
+    num_questions: isPremium ? 8 : 4,
     job_description: navState?.job_description || '',
   })
   const [focused, setFocused] = useState(false)
@@ -355,18 +364,33 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
               </label>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 {DIFFICULTIES.map((d) => {
-                  const active = form.difficulty === d.id
+                  const locked = Boolean(d.premiumOnly && !isPremium)
+                  const active = !locked && form.difficulty === d.id
                   const Icon = d.icon
                   return (
                     <button
                       key={d.id}
                       type="button"
-                      onClick={() => setForm((f) => ({ ...f, difficulty: d.id, num_questions: d.numQuestions }))}
-                      className={`relative text-left p-3.5 rounded-xl border-2 transition-all cursor-pointer ${
-                        active ? `${d.bg} ${d.border} shadow-sm` : 'bg-white border-blue-50 hover:border-blue-200'
+                      onClick={() => {
+                        if (locked) {
+                          toast.error('Real Interview & Challenge (8 Qs) are exclusive to the Premium plan.')
+                          return
+                        }
+                        setForm((f) => ({ ...f, difficulty: d.id, num_questions: d.numQuestions }))
+                      }}
+                      className={`relative text-left p-3.5 rounded-xl border-2 transition-all ${
+                        locked
+                          ? 'bg-slate-50/80 border-slate-200/80 opacity-75 cursor-not-allowed hover:border-amber-300'
+                          : active
+                          ? `${d.bg} ${d.border} shadow-sm cursor-pointer`
+                          : 'bg-white border-blue-50 hover:border-blue-200 cursor-pointer'
                       }`}
                     >
-                      {active && (
+                      {locked ? (
+                        <div className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-amber-800 text-[9.5px] font-extrabold tracking-wide">
+                          <Lock className="h-2.5 w-2.5" /> PREMIUM
+                        </div>
+                      ) : active && (
                         <div className="absolute top-2.5 right-2.5">
                           <div className={`h-3.5 w-3.5 rounded-full border-[3px] ${d.border} ${d.bg} flex items-center justify-center`}>
                             <div className={`h-1.5 w-1.5 rounded-full ${d.color.replace('text-', 'bg-')}`} />

@@ -94,6 +94,17 @@ async def create_session(
     svc: LiveInterviewService = Depends(get_svc),
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
+    user_roles = {r.value if hasattr(r, "value") else str(r).lower() for r in (user.roles or [user.role])}
+    is_admin = "platform_admin" in user_roles or "admin" in user_roles
+    user_plan = (getattr(user, "plan", None) or "free").strip().lower()
+    is_premium = is_admin or (user_plan == "premium" and bool(getattr(user, "subscription_active", False)))
+
+    if (payload.difficulty in ("medium", "hard") or payload.num_questions > 4) and not is_premium:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Real Interview & Challenge modes (8 questions) are exclusive to the Premium plan. Please upgrade to Premium or select Warm-up (4 questions).",
+        )
+
     resume_skills: Optional[List[str]] = None
     experience_years: Optional[float] = None
     experience_titles: Optional[List[str]] = None
