@@ -80,10 +80,11 @@ const CandidateVoiceOverlay = React.memo(function CandidateVoiceOverlay({
     if (isSpeaking || loading) return
     if (!fullSpoken || fullSpoken.length < 5) return
 
-    silenceTimerRef.current = setTimeout(() => {
+    silenceTimerRef.current = setTimeout(async () => {
       if (autoSubmittingRef.current) return
       autoSubmittingRef.current = true
-      onSubmitRef.current({ answerText: fullSpoken, answerSource: 'spoken' })
+      const ok = await onSubmitRef.current({ answerText: fullSpoken, answerSource: 'spoken' })
+      if (!ok) autoSubmittingRef.current = false
     }, 2400)
     return () => clearTimeout(silenceTimerRef.current)
   }, [fullSpoken, isSpeaking, loading])
@@ -346,9 +347,12 @@ export default function LiveInterviewV2() {
   const handleSubmitAnswer = useCallback(async ({ answerText: text, answerSource = 'spoken' }) => {
     tts.stop()
     stt.stopListening?.()
-    await session.submitAnswer({ answerText: text, answerSource: 'spoken' })
-    setAnswerText('')
-    stt.resetTranscript?.()
+    const ok = await session.submitAnswer({ answerText: text, answerSource: 'spoken' })
+    if (ok) {
+      setAnswerText('')
+      stt.resetTranscript?.()
+    }
+    return ok
   }, [session, stt])
 
   useEffect(() => {
