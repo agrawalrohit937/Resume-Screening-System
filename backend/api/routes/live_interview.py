@@ -25,8 +25,8 @@ def get_svc() -> LiveInterviewService:
 
 class CreateSessionRequest(BaseModel):
     job_title: str = "Software Engineer"
-    difficulty: str = Field(default="medium", pattern="^(easy|medium|hard|mixed)$")
-    interview_type: str = Field(default="mixed", pattern="^(technical|behavioral|situational|mixed)$")
+    difficulty: str = Field(default="real_interview", pattern="^(warmup|real_interview|challenge)$")
+    interview_type: str = Field(default="structured")
     num_questions: int = Field(default=8, ge=4, le=16)
     resume_id: Optional[str] = None
     job_description: Optional[str] = None
@@ -35,7 +35,7 @@ class CreateSessionRequest(BaseModel):
 class SubmitAnswerRequest(BaseModel):
     question_id: Optional[int] = None
     question_text: str = ""
-    category: str = "technical"
+    category: str = "General"
     answer: str = ""
     answer_source: str = "spoken"
     time_taken_secs: int = 0
@@ -99,7 +99,7 @@ async def create_session(
     user_plan = (getattr(user, "plan", None) or "free").strip().lower()
     is_premium = is_admin or (user_plan == "premium" and bool(getattr(user, "subscription_active", False)))
 
-    if (payload.difficulty in ("medium", "hard") or payload.num_questions > 4) and not is_premium:
+    if (payload.difficulty in ("real_interview", "challenge") or payload.num_questions > 4) and not is_premium:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Real Interview & Challenge modes (8 questions) are exclusive to the Premium plan. Please upgrade to Premium or select Warm-up (4 questions).",
@@ -195,10 +195,10 @@ async def _evaluate_and_save_answer(
     turn_out = await run_interview_turn(
         session_id=thread_id,
         job_title=session_doc.get("job_title", "Software Engineer"),
-        difficulty=session_doc.get("difficulty", "medium"),
+        difficulty=session_doc.get("difficulty", "real_interview"),
         question_id=data.get("question_id"),
         question_text=data.get("question_text", ""),
-        category=data.get("category", "technical"),
+        category=data.get("category", "General"),
         answer=data.get("answer", ""),
         voice_pauses=int(data.get("voice_pauses", 0) or 0),
         speech_rate_wpm=float(data.get("speech_rate_wpm", 0.0) or 0.0),
@@ -210,7 +210,7 @@ async def _evaluate_and_save_answer(
     answer_doc = {
         "question_id": data.get("question_id"),
         "question_text": data.get("question_text", ""),
-        "category": data.get("category", "technical"),
+        "category": data.get("category", "General"),
         "user_answer": data.get("answer", ""),
         "answer_source": data.get("answer_source", "voice" if is_magic else "spoken"),
         "time_taken_secs": int(data.get("time_taken_secs", 0) or 0),

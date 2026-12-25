@@ -529,7 +529,7 @@ export default function InterviewReport({
               <span className="text-[10px] text-emerald-700 font-black bg-emerald-100/80 px-2 py-0.5 rounded-md">5 Dimensions</span>
             </div>
             <p className="text-[11px] text-slate-500 mb-3">
-              Performance breakdown across key technical &amp; behavioral pillars
+              Performance breakdown across key interview pillars
             </p>
             {summary?.skill_radar ? (
               <SkillBreakdownBars skillRadar={summary.skill_radar} />

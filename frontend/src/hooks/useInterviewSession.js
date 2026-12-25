@@ -18,7 +18,7 @@ export const SESSION_PHASE = {
 export function useInterviewSession() {
   const [phase,         setPhase]       = useState(SESSION_PHASE.SETUP)
   const [session,       setSession]     = useState(null)
-  const [config,        setConfig]      = useState({ job_title: '', difficulty:'medium', interview_type:'mixed', num_questions: 8 })
+  const [config,        setConfig]      = useState({ job_title: '', difficulty:'real_interview', num_questions: 8 })
   const [currentQIdx,   setCurrentQIdx] = useState(0)
   const [answers,       setAnswers]     = useState([])
   const [currentEval,   setCurrentEval] = useState(null)
@@ -77,7 +77,7 @@ export function useInterviewSession() {
       qTimerRef.current = setInterval(() => {
         setQuestionTimer(t => {
           const nextTime = t + 1;
-          const defaultLimit = config?.difficulty === 'easy' ? 120 : config?.difficulty === 'hard' ? 240 : 180;
+          const defaultLimit = config?.difficulty === 'warmup' ? 120 : config?.difficulty === 'challenge' ? 240 : 180;
           const limit = questions[currentQIdx]?.time_limit || defaultLimit; 
 
           if (nextTime >= limit) {
@@ -120,7 +120,7 @@ export function useInterviewSession() {
       const payload = {
         question_id: currentQ?.id,
         question_text: isFollowup ? activeFollowUp : currentQ?.text,
-        category: currentQ?.category || "technical",
+        category: currentQ?.category || "General",
         answer: answerText,
         answer_source: answerSource,
         time_taken_secs: timeTaken,
@@ -246,7 +246,6 @@ export function useInterviewSession() {
       const { data } = await api.post(`${BASE}/sessions?t=${Date.now()}`, {
         job_title: cfg.job_title,
         difficulty: cfg.difficulty,
-        interview_type: cfg.interview_type || 'mixed',
         num_questions: cfg.num_questions,
         job_description: cfg.job_description?.trim() || null,
       })

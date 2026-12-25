@@ -11,9 +11,9 @@ import { useAuth } from '../../../context/AuthContext'
 import FlowStepper from './FlowStepper'
 
 const DIFFICULTIES = [
-  { id: 'easy', label: 'Warm-up', sub: 'Great for building confidence · 4 Qs.', numQuestions: 4, time: 2, icon: Target, color: 'text-emerald-500', bg: 'bg-emerald-50', border: 'border-emerald-200', premiumOnly: false },
-  { id: 'medium', label: 'Real Interview', sub: 'Realistic experience for preparation · 8 Qs.', numQuestions: 8, time: 3, icon: Crosshair, color: 'text-[#2E9BDA]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]', recommended: true, premiumOnly: true },
-  { id: 'hard', label: 'Challenge', sub: 'High pressure, advanced questions · 8 Qs.', numQuestions: 8, time: 4, icon: Rocket, color: 'text-rose-500', bg: 'bg-rose-50', border: 'border-rose-200', premiumOnly: true },
+  { id: 'warmup', label: 'Warm-up', sub: 'Great for building confidence · 4 Qs.', numQuestions: 4, time: 2, icon: Target, color: 'text-emerald-500', bg: 'bg-emerald-50', border: 'border-emerald-200', premiumOnly: false },
+  { id: 'real_interview', label: 'Real Interview', sub: 'Realistic experience for preparation · 8 Qs.', numQuestions: 8, time: 3, icon: Crosshair, color: 'text-[#2E9BDA]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]', recommended: true, premiumOnly: true },
+  { id: 'challenge', label: 'Challenge', sub: 'High pressure, advanced questions · 8 Qs.', numQuestions: 8, time: 4, icon: Rocket, color: 'text-rose-500', bg: 'bg-rose-50', border: 'border-rose-200', premiumOnly: true },
 ]
 
 const POPULAR_ROLES = ['Python Backend', 'AI Engineer', 'ML Engineer', 'Data Scientist', 'Frontend', 'Full Stack']
@@ -40,8 +40,7 @@ export default function RoleConfigStep({ onContinue, loading, navState }) {
 
   const [form, setForm] = useState({
     job_title: navState?.job_title || '',
-    difficulty: isPremium ? 'medium' : 'easy',
-    interview_type: 'mixed',
+    difficulty: isPremium ? 'real_interview' : 'warmup',
     num_questions: isPremium ? 8 : 4,
     job_description: navState?.job_description || '',
   })
