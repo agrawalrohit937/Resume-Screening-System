@@ -144,12 +144,24 @@ export default function LiveInterviewV2() {
     onUnexpectedExit: () => handleCheatingEvent({ event_type: 'fullscreen_exit', severity: 'high', details: 'Exited full-screen mode' }),
   })
 
+  const ttsSpeakingRef = useRef(false)
+  const ttsEndedAtRef = useRef(0)
+
   const stt = useSpeechToText({
-    onFinalTranscript: (text) => setAnswerText((prev) => prev + (prev ? ' ' : '') + text),
+    onFinalTranscript: (text) => {
+      if (ttsSpeakingRef.current || Date.now() - ttsEndedAtRef.current < 450) return
+      setAnswerText((prev) => prev + (prev ? ' ' : '') + text)
+    },
   })
 
   // Real speech synthesis for the AI interviewer's questions.
   const tts = useTextToSpeech({ rate: 0.95, pitch: 1 })
+  useEffect(() => {
+    if (ttsSpeakingRef.current && !tts.speaking) {
+      ttsEndedAtRef.current = Date.now()
+    }
+    ttsSpeakingRef.current = tts.speaking
+  }, [tts.speaking])
   // Play avatar video while Vedant is speaking; pause at calm listening pose (00:00) when done
   useEffect(() => {
     const vid = avatarVideoRef.current
@@ -398,7 +410,7 @@ export default function LiveInterviewV2() {
     }
   }, [session.phase, session.activeFollowUp, tts, stt])
 
-  // Always keep microphone active during YOUR TURN (even if browser blocked autoplay TTS)
+  // Always keep microphone active during YOUR TURN (never while AI is speaking or about to speak)
   useEffect(() => {
     if (session.phase !== SESSION_PHASE.ACTIVE) {
       wasSpeakingRef.current = false
@@ -409,14 +421,18 @@ export default function LiveInterviewV2() {
       if (stt.listening) stt.stopListening?.()
       return
     }
-    // AI is not speaking -> ensure mic is listening automatically
+    // Wait until the question animation has triggered TTS before starting the mic
+    if (tts.supported && !session.activeFollowUp && spokenForQRef.current !== session.currentQIdx) {
+      return
+    }
+    // AI is not speaking -> ensure mic is listening automatically after echo settles
     if (stt.supported && !stt.listening) {
-      const delay = wasSpeakingRef.current ? 180 : 650
+      const delay = wasSpeakingRef.current ? 500 : 800
       wasSpeakingRef.current = false
       const t = setTimeout(() => stt.startListening?.(), delay)
       return () => clearTimeout(t)
     }
-  }, [tts.speaking, session.phase, stt.supported, stt.listening])
+  }, [tts.speaking, tts.supported, session.phase, session.activeFollowUp, session.currentQIdx, stt.supported, stt.listening])
 
   const repeatQuestion = () => {
     const textToSpeak = session.activeFollowUp || session.currentQ?.text

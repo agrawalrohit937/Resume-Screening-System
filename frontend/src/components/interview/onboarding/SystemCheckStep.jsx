@@ -302,7 +302,7 @@ export default function SystemCheckStep({
           {/* Right: Active System Verification Panel with Integrated Top Stepper */}
           <div className="lg:col-span-7 flex flex-col">
             <div className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-sm flex-1 flex flex-col justify-between min-h-[460px]">
-              {/* Integrated Horizontal Step Selector Bar */}
+              {/* Integrated Horizontal Step Indicators (strictly sequential — no jumping) */}
               <div className="grid grid-cols-3 gap-2 p-1.5 bg-slate-100/80 rounded-2xl border border-slate-200/70 mb-6">
                 {[
                   { key: 'camera', label: '1. Camera', icon: Camera, done: checklist.camera },
@@ -312,21 +312,14 @@ export default function SystemCheckStep({
                   const isCurrent = step === item.key
                   const isDone = item.done
                   return (
-                    <button
+                    <div
                       key={item.key}
-                      type="button"
-                      onClick={() => {
-                        if (item.key === 'camera' || checklist.camera) {
-                          if (item.key !== 'microphone') mic.stop()
-                          if (item.key !== 'speaker') tts.stop()
-                          setStep(item.key)
-                        }
-                      }}
-                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${isCurrent
+                      aria-current={isCurrent ? 'step' : undefined}
+                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all select-none ${isCurrent
                           ? 'bg-white text-indigo-600 shadow-sm border border-slate-200/90'
                           : isDone
-                            ? 'text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100/60 border border-emerald-100'
-                            : 'text-slate-400 hover:text-slate-600'
+                            ? 'text-emerald-700 bg-emerald-50/70 border border-emerald-100'
+                            : 'text-slate-400'
                         }`}
                     >
                       {isDone ? (
@@ -335,7 +328,7 @@ export default function SystemCheckStep({
                         <item.icon className="w-3.5 h-3.5 shrink-0" />
                       )}
                       <span className="truncate">{item.label}</span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -398,11 +391,6 @@ export default function SystemCheckStep({
                       </div>
 
                       <StepActions
-                        onBack={() => {
-                          mic.stop()
-                          setStep('camera')
-                        }}
-                        backLabel="← Back"
                         primaryLabel="Continue to speaker check"
                         primaryDisabled={mic.state !== 'ok'}
                         onPrimary={() => {
@@ -451,11 +439,6 @@ export default function SystemCheckStep({
                       </div>
 
                       <StepActions
-                        onBack={() => {
-                          tts.stop()
-                          setStep('microphone')
-                        }}
-                        backLabel="← Back"
                         primaryLabel="Continue"
                         primaryDisabled={speakerConfirmed !== true}
                         onPrimary={() => {
@@ -565,9 +548,6 @@ export default function SystemCheckStep({
                           Please open this page on a laptop or desktop to start the interview.
                         </p>
                       )}
-                      <button type="button" onClick={() => setStep('speaker')} className="block mx-auto text-[12px] font-bold text-blue-400 hover:text-[#1d6fa5] transition-colors">
-                        ← Re-check speaker
-                      </button>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -612,10 +592,12 @@ function StatusRow({ label, ok, pending, errorText, note }) {
 
 function StepActions({ onBack, backLabel, primaryLabel, primaryDisabled, onPrimary, retry, skip }) {
   return (
-    <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <button type="button" onClick={onBack} className="text-[12.5px] font-bold text-blue-500 hover:text-[#1d6fa5] transition-colors">
-        {backLabel}
-      </button>
+    <div className={`pt-2 flex flex-col sm:flex-row sm:items-center gap-3 ${onBack ? 'sm:justify-between' : 'sm:justify-end'}`}>
+      {onBack && (
+        <button type="button" onClick={onBack} className="text-[12.5px] font-bold text-blue-500 hover:text-[#1d6fa5] transition-colors">
+          {backLabel}
+        </button>
+      )}
       <div className="flex items-center gap-3">
         {retry && (
           <button type="button" onClick={retry.onClick} className="text-[12.5px] font-bold text-blue-500 hover:text-[#1d6fa5] transition-colors">
