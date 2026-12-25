@@ -200,6 +200,7 @@ export function useTextToSpeech({ rate = 0.95, pitch = 1, volume = 1, lang = 'en
     }
 
     utteranceRef.current = utterance
+    setSpeaking(true)
     window.speechSynthesis.speak(utterance)
   }, [rate, pitch, volume, lang, selectedVoice])
 

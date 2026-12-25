@@ -134,9 +134,20 @@ export default function LiveAssessmentCandidate() {
   }, [token])
 
   // Speech tools
+  const ttsSpeakingRef = useRef(false)
+  const ttsEndedAtRef = useRef(0)
   const tts = useTextToSpeech({ rate: 0.95, pitch: 1 })
+  useEffect(() => {
+    if (ttsSpeakingRef.current && !tts.speaking) {
+      ttsEndedAtRef.current = Date.now()
+    }
+    ttsSpeakingRef.current = tts.speaking
+  }, [tts.speaking])
   const stt = useSpeechToText({
-    onFinalTranscript: (text) => setAnswerText((prev) => prev + (prev ? ' ' : '') + text),
+    onFinalTranscript: (text) => {
+      if (ttsSpeakingRef.current || Date.now() - ttsEndedAtRef.current < 450) return
+      setAnswerText((prev) => prev + (prev ? ' ' : '') + text)
+    },
   })
 
   // Cheating event handler
@@ -514,7 +525,7 @@ export default function LiveAssessmentCandidate() {
     }
   }, [phase, activeFollowUp, tts, stt])
 
-  // Always keep microphone active during YOUR TURN (even if browser blocked autoplay TTS)
+  // Always keep microphone active during YOUR TURN (never while AI is speaking or about to speak)
   useEffect(() => {
     if (phase !== CANDIDATE_PHASE.ACTIVE) {
       wasSpeakingRef.current = false
@@ -525,13 +536,16 @@ export default function LiveAssessmentCandidate() {
       if (stt.listening) stt.stopListening?.()
       return
     }
+    if (tts.supported && !activeFollowUp && spokenForQRef.current !== currentQIdx) {
+      return
+    }
     if (stt.supported && !stt.listening) {
-      const delay = wasSpeakingRef.current ? 180 : 650
+      const delay = wasSpeakingRef.current ? 500 : 800
       wasSpeakingRef.current = false
       const t = setTimeout(() => stt.startListening?.(), delay)
       return () => clearTimeout(t)
     }
-  }, [tts.speaking, phase, stt.supported, stt.listening])
+  }, [tts.speaking, tts.supported, phase, activeFollowUp, currentQIdx, stt.supported, stt.listening])
 
   const repeatQuestion = useCallback(() => {
     const textToSpeak = activeFollowUp || currentQ?.text
