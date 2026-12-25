@@ -22,7 +22,8 @@ WHAT WAS MISSING OR UNCLEAR:
 - Missing concepts: {missing}
 - Gaps: {weaknesses}
 
-Write ONE short, natural follow-up question (max 15-20 words, simple English) that probes ONLY what they missed or left unclear in their answer.
+Write ONE short, natural follow-up question (max 12-18 words) in plain, everyday spoken English that probes ONLY what they missed or left unclear in their answer.
+Avoid heavy or bookish words; sound like a friendly interviewer on a voice call.
 NEVER repeat the original question. Return ONLY the follow-up question text, nothing else."""
 
 
@@ -49,8 +50,8 @@ async def _evaluate_node(state: InterviewTurnState) -> Dict[str, Any]:
     eval_result = await _eval_svc.evaluate_answer(
         question=state.get("question_text", ""),
         answer=state.get("answer", ""),
-        category=state.get("category", "technical"),
-        difficulty=state.get("difficulty", "medium"),
+        category=state.get("category", "General"),
+        difficulty=state.get("difficulty", "real_interview"),
         job_title=state.get("job_title", "Software Engineer"),
         voice_pauses=state.get("voice_pauses", 0),
         speech_rate=state.get("speech_rate_wpm", 0.0),

@@ -49,9 +49,9 @@ import {
 } from '../components/interview/LiveTerminalParts'
 
 const DIFF_CONFIG = {
-  easy: { color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'Easy', time: 120 },
-  medium: { color: 'text-[#1d6fa5]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]/25', label: 'Medium', time: 180 },
-  hard: { color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-200', label: 'Hard', time: 240 },
+  warmup: { color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'Warm-up', time: 120 },
+  real_interview: { color: 'text-[#1d6fa5]', bg: 'bg-[#2E9BDA]/10', border: 'border-[#2E9BDA]/25', label: 'Real Interview', time: 180 },
+  challenge: { color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-200', label: 'Challenge', time: 240 },
 }
 
 // ── In-Tile Candidate Voice Overlay (rendered inside Candidate Camera tile) ─
@@ -479,7 +479,7 @@ export default function LiveInterviewV2() {
     session.resetSession()
   }
 
-  const diffCfg = DIFF_CONFIG[session.config?.difficulty] || DIFF_CONFIG.medium
+  const diffCfg = DIFF_CONFIG[session.config?.difficulty] || DIFF_CONFIG.real_interview
   const q = session.currentQ
   const aiSpeaking = tts.speaking
   const activeQuestionText = session.activeFollowUp || q?.text || ''

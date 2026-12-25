@@ -74,7 +74,7 @@ async def generate_ai_questions(
             "category": q.get("category", "General"),
             "difficulty": difficulty,
             "ideal_answer": q.get("ideal_answer", ""),
-            "type": q.get("type", "technical"),
+            "type": q.get("type", "general"),
             "time_limit": q.get("time_limit_seconds", 120),
         }
         for i, q in enumerate(data["questions"][:num_questions])

@@ -8,28 +8,21 @@ _TECH_KEYWORDS = (
     "architect", "programmer", "android", "ios", "qa", "sdet",
 )
 
-_TYPE_MAP = {
-    "technical": "Focus primarily on technical depth, coding problem solving, tools, and system architecture.",
-    "behavioral": "Use STAR-format behavioral questions evaluating leadership, ownership, and collaboration.",
-    "situational": "Present practical scenarios, edge cases, and architectural trade-offs.",
-    "mixed": "Comprehensive blend of hands-on technical validation, practical execution, and scenario problem-solving.",
-}
-
 _DIFF_MAP = {
-    "easy": "Foundational concepts, straightforward direct questions, approachable scope.",
-    "medium": "Mid-level practical depth, real-world engineering trade-offs and design.",
-    "hard": "Senior-level deep dives, high-scale architectural bottlenecks, edge cases.",
+    "warmup": "Beginner-friendly, basic concepts, direct and easy-to-follow questions.",
+    "real_interview": "Practical mid-level depth, real-world problems and common trade-offs.",
+    "challenge": "Advanced depth, scaling problems, and tricky edge cases — still asked in simple words.",
 }
 
 
 def build_live_interview_prompt(
     job_title: str,
     difficulty: str,
-    interview_type: str,
-    num_questions: int,
-    skills: List[str],
-    exp_years: float,
-    experience_titles: List[str],
+    interview_type: Optional[str] = None,
+    num_questions: int = 8,
+    skills: Optional[List[str]] = None,
+    exp_years: float = 0,
+    experience_titles: Optional[List[str]] = None,
     full_job_description: Optional[str] = None,
     custom_questions: Optional[List[str]] = None,
     candidate_summary: Optional[str] = None,
@@ -71,33 +64,33 @@ def build_live_interview_prompt(
             f"1. ROUND 1 — EXPERIENCE, RESUME & SKILLS ({n_resume} QUESTION(S)):\n"
             f"   - Probe strictly on verified skills, projects, and past roles in CANDIDATE RESUME PROFILE.\n"
             f"   - STRICT ANTI-HALLUCINATION RULE: ONLY mention companies/roles explicitly listed above.\n"
-            f'   - Set "category" to "Resume & Experience" and "type" to "technical".'
+            f'   - Set "category" to "Resume & Experience" and "type" to "resume".'
         )
     else:
         r1 = (
             f"1. ROUND 1 — PRACTICAL EXPERIENCE & FOUNDATIONS ({n_resume} QUESTION(S)):\n"
             f"   - Candidate has not provided a resume. Ask practical, hands-on questions tailored to '{job_title}'.\n"
             f"   - STRICT ANTI-HALLUCINATION RULE: NEVER assume past internships or employers.\n"
-            f'   - Set "category" to "Practical Experience" and "type" to "technical".'
+            f'   - Set "category" to "Practical Experience" and "type" to "resume".'
         )
 
     if jd_clean:
         r2 = (
             f"2. ROUND 2 — JOB DESCRIPTION & CORE DOMAIN ({n_jd} QUESTION(S)):\n"
             f"   - Formulate questions directly from responsibilities, tech stack, and requirements in TARGET JOB DESCRIPTION.\n"
-            f'   - Set "category" to "JD & Core Role" and "type" to "technical".'
+            f'   - Set "category" to "JD & Core Role" and "type" to "jd_core".'
         )
     else:
         r2 = (
             f"2. ROUND 2 — CORE ROLE COMPETENCIES ({n_jd} QUESTION(S)):\n"
-            f"   - Formulate core domain questions for '{job_title}' at {_DIFF_MAP.get(difficulty, 'medium')} level.\n"
-            f'   - Set "category" to "JD & Core Role" and "type" to "technical".'
+            f"   - Formulate core domain questions for '{job_title}' at {_DIFF_MAP.get(difficulty, _DIFF_MAP['real_interview'])} level.\n"
+            f'   - Set "category" to "JD & Core Role" and "type" to "jd_core".'
         )
 
     r3 = (
         f"3. ROUND 3 — HYPOTHETICAL & REAL-WORLD SCENARIOS ({n_hypo} QUESTION(S)):\n"
         f"   - Present realistic workplace/production scenarios evaluating problem-solving, ownership, and trade-offs.\n"
-        f'   - Set "category" to "Hypothetical Scenario" and "type" to "situational".'
+        f'   - Set "category" to "Hypothetical Scenario" and "type" to "scenario".'
     )
 
     if n_dsa == 0:
@@ -112,7 +105,7 @@ def build_live_interview_prompt(
         r4 = (
             f"4. ROUND 4 — PRACTICAL CASE STUDY ({n_dsa} QUESTION(S)):\n"
             f"   - Ask 1 realistic role-specific case study / execution plan question for '{job_title}'.\n"
-            f'   - Set "category" to "Case Study" and "type" to "situational".'
+            f'   - Set "category" to "Case Study" and "type" to "case_study".'
         )
 
     return f"""You are an elite enterprise interviewer conducting a structured, realistic multi-round interview for the role: '{job_title}'.
@@ -121,13 +114,14 @@ def build_live_interview_prompt(
 {custom_section}
 INTERVIEW CONFIGURATION:
 - Target Role: {job_title}
-- Format: Structured Multi-Round Interview ({_TYPE_MAP.get(interview_type, _TYPE_MAP["mixed"])})
-- Difficulty: {_DIFF_MAP.get(difficulty, _DIFF_MAP["medium"])}
+- Format: Structured 4-Round Interview (Resume -> JD/Core -> Real-World Scenarios -> DSA/Case Study)
+- Mode / Depth: {_DIFF_MAP.get(difficulty, _DIFF_MAP["real_interview"])}
 - Total Questions Needed: {num_questions}
 
 STRICT QUESTION LENGTH & CLARITY DIRECTIVES:
-- Keep EVERY question short, crisp, and easy to understand (1 to 2 short sentences, max 15-25 words).
-- Use simple, clear conversational English — avoid overly long, multi-part, or jargon-heavy paragraphs.
+- Keep EVERY question short, crisp, and easy to understand (1 to 2 short sentences, max 15-22 words).
+- Speak like a friendly human interviewer on a voice call — use plain, everyday English that any candidate can understand on the first listen.
+- Avoid heavy, bookish, or overly formal words (no 'elucidate', 'paradigm', 'orchestrate', 'leveraging', 'mitigate', 'architectural bottlenecks', etc.) and avoid multi-part questions.
 - NEVER invent placeholder company names like 'Company Y', 'Fintech startup', 'Startup X', 'ABC Corp'.
 - Maintain the exact round progression order: Round 1 (Resume/Experience) -> Round 2 (JD/Core) -> Round 3 (Hypothetical) -> Round 4 (DSA/Case Study).
 
@@ -148,7 +142,7 @@ Return ONLY valid JSON (no markdown fences, no explanatory text):
   "questions": [
     {{
       "id": 1,
-      "type": "technical|behavioral|situational|dsa|custom",
+      "type": "resume|jd_core|scenario|dsa|case_study|custom",
       "category": "Resume & Experience | Practical Experience | JD & Core Role | Hypothetical Scenario | DSA & Complexity | Case Study | Interviewer Custom Question",
       "question": "Full question text",
       "ideal_answer": "Model answer expectation including key concepts/complexity (2-3 sentences)",
