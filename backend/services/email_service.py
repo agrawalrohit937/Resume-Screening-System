@@ -32,7 +32,6 @@ _jinja_env = jinja2.Environment(
 
 _OTP_DISPATCH = {
     OTPPurpose.SIGNUP_VERIFICATION: ("otp_verification.html", "Verify your CareerShala email"),
-    OTPPurpose.LOGIN_VERIFICATION: ("otp_verification.html", "Your CareerShala login code"),
     OTPPurpose.PASSWORD_RESET: ("password_reset.html", "Reset your CareerShala password"),
 }
 

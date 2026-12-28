@@ -5,8 +5,7 @@ Dependency Injection — Auth guards, DB access, service instances
 from datetime import datetime, timezone
 from typing import Annotated, Optional
 
-import structlog
-from fastapi import Depends, HTTPException, Query, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from core.config import settings
@@ -24,7 +23,6 @@ from repositories.portfolio_repo import PortfolioRepository
 from repositories.gamification_repo import GamificationRepository
 from repositories.interview_kit_repo import InterviewKitRepository
 from repositories.team_invite_repo import TeamInviteRepository
-from repositories.audit_log_repo import AuditLogRepository
 from repositories.certificate_repo import CertificateRepository
 from repositories.analytics_repo import AnalyticsRepository
 from services.parser_service import ParserService
@@ -36,21 +34,33 @@ from services.otp_service import OTPService
 from services.token_service import TokenService
 from services.interview_kit_service import InterviewKitService
 from services.multi_tenancy.tenant_context import (
-    get_current_tenant_id,
     set_current_tenant_id,
     set_platform_admin,
 )
 
-logger = structlog.get_logger(__name__)
 security = HTTPBearer(auto_error=False)
+
+
+def _extract_roles(user: UserModel) -> set[str]:
+    return {r.value if hasattr(r, "value") else str(r).lower() for r in (user.roles or [user.role])}
+
+
+def _is_admin(user: UserModel) -> bool:
+    return UserRole.PLATFORM_ADMIN.value in _extract_roles(user)
+
+
+def _apply_tenant_context(user: UserModel, request: Request) -> None:
+    is_root_admin = _is_admin(user)
+    set_platform_admin(is_root_admin)
+    if is_root_admin:
+        header_tenant = request.headers.get("x-tenant-id") or request.headers.get("X-Tenant-ID")
+        set_current_tenant_id(header_tenant or user.tenant_id or "default")
+    else:
+        set_current_tenant_id(user.tenant_id or "default")
 
 
 # ─── Database ─────────────────────────────────────────────────────────────────
 from config.db import get_db  # noqa: F401
-
-
-def get_current_tenant() -> str:
-    return get_current_tenant_id()
 
 
 # ─── Repositories ─────────────────────────────────────────────────────────────
@@ -100,10 +110,6 @@ def get_interview_kit_repo() -> InterviewKitRepository:
 
 def get_team_invite_repo() -> TeamInviteRepository:
     return TeamInviteRepository()
-
-
-def get_audit_repo() -> AuditLogRepository:
-    return AuditLogRepository()
 
 
 def get_certificate_repo() -> CertificateRepository:
@@ -236,15 +242,7 @@ async def get_current_user(
             detail=f"Account is {user.status}. Contact support.",
         )
 
-    user_roles = [r.value if hasattr(r, "value") else str(r).lower() for r in (user.roles or [user.role])]
-    is_root_admin = "platform_admin" in user_roles or "admin" in user_roles
-    set_platform_admin(is_root_admin)
-
-    if is_root_admin:
-        header_tenant = request.headers.get("x-tenant-id") or request.headers.get("X-Tenant-ID")
-        set_current_tenant_id(header_tenant or user.tenant_id or "default")
-    else:
-        set_current_tenant_id(user.tenant_id or "default")
+    _apply_tenant_context(user, request)
 
     # Lazy subscription expiration check
     user = await _check_and_apply_lazy_expiration(user, user_repo)
@@ -281,11 +279,6 @@ async def get_current_user(
 
     return user
 
-async def get_current_active_user(
-    current_user: Annotated[UserModel, Depends(get_current_user)]
-) -> UserModel:
-    return current_user
-
 
 async def get_optional_current_user(
     request: Request,
@@ -321,70 +314,43 @@ async def get_optional_current_user(
         if not user or user.status != "active":
             return None
 
-        user_roles = [r.value if hasattr(r, "value") else str(r).lower() for r in (user.roles or [user.role])]
-        is_root_admin = "platform_admin" in user_roles or "admin" in user_roles
-        set_platform_admin(is_root_admin)
-
-        if is_root_admin:
-            header_tenant = request.headers.get("x-tenant-id") or request.headers.get("X-Tenant-ID")
-            set_current_tenant_id(header_tenant or user.tenant_id or "default")
-        else:
-            set_current_tenant_id(user.tenant_id or "default")
+        _apply_tenant_context(user, request)
 
         user = await _check_and_apply_lazy_expiration(user, user_repo)
 
         return user
     except Exception:
         return None
-
-
+        
 
 # ─── Role Guards ──────────────────────────────────────────────────────────────
 
 def get_admin_user(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-    user_roles = {r.value if hasattr(r, "value") else str(r).lower() for r in (current_user.roles or [current_user.role])}
-    if "platform_admin" not in user_roles and "admin" not in user_roles:
+    if not _is_admin(current_user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return current_user
 
 
 def get_recruiter_or_admin(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-    user_roles = {r.value if hasattr(r, "value") else str(r).lower() for r in (current_user.roles or [current_user.role])}
-    allowed = {"recruiter", "platform_admin", "admin", "executive", "exec"}
+    user_roles = _extract_roles(current_user)
+    allowed = {"recruiter", UserRole.PLATFORM_ADMIN.value, "executive", "exec"}
     if not user_roles.intersection(allowed):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Recruiter access required")
     return current_user
-
-
-
+    
 
 # ─── Subscription Plan Guards ────────────────────────────────────────────────
+_TIER_LEVELS = {"free": 0, "pro": 1, "premium": 2}
+
 def require_plan(min_tier: str):
-    """
-    Route guard dependency checking if the user has an active subscription
-    meeting or exceeding `min_tier`.
-    Hierarchy: 'free' (0) < 'pro' (1) < 'premium' (2).
-    """
-    tier_levels = {
-        "free": 0,
-        "pro": 1,
-        "premium": 2,
-    }
-    normalized_min = (min_tier or "free").strip().lower()
-    min_level = tier_levels.get(normalized_min, 1)
+    """Route guard ensuring an active subscription >= `min_tier` ('free' < 'pro' < 'premium')."""
+    min_level = _TIER_LEVELS.get((min_tier or "free").strip().lower(), 1)
 
     async def _plan_guard(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-        user_roles = {r.value if hasattr(r, "value") else str(r).lower() for r in (current_user.roles or [current_user.role])}
-        # Admins bypass plan restrictions
-        if "platform_admin" in user_roles or "admin" in user_roles:
+        if min_level == 0 or _is_admin(current_user):
             return current_user
 
-        if min_level == 0:
-            return current_user
-
-        user_plan = (current_user.plan or "free").strip().lower()
-        user_level = tier_levels.get(user_plan, 0)
-
+        user_level = _TIER_LEVELS.get((current_user.plan or "free").strip().lower(), 0)
         if not current_user.subscription_active or user_level < min_level:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -394,26 +360,3 @@ def require_plan(min_tier: str):
         return current_user
 
     return _plan_guard
-
-
-# ─── Pagination ───────────────────────────────────────────────────────────────
-class PaginationParams:
-    def __init__(
-        self,
-        page: int = Query(default=1, ge=1, description="Page number"),
-        page_size: int = Query(default=settings.DEFAULT_PAGE_SIZE, ge=1, le=settings.MAX_PAGE_SIZE),
-    ):
-        self.page = page
-        self.page_size = page_size
-        self.skip = (page - 1) * page_size
-
-    def to_response_meta(self, total: int) -> dict:
-        total_pages = (total + self.page_size - 1) // self.page_size
-        return {
-            "total": total,
-            "page": self.page,
-            "page_size": self.page_size,
-            "total_pages": total_pages,
-            "has_next": self.page < total_pages,
-            "has_prev": self.page > 1,
-        }

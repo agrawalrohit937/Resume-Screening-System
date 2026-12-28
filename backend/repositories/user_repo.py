@@ -130,7 +130,6 @@ class UserRepository(BaseRepository):
             "is_portfolio_published": bool(data.get("is_portfolio_published", False)),
             "profile_resume_url": data.get("profile_resume_url"),
             "profile_resume_name": data.get("profile_resume_name"),
-            "trusted_devices": data.get("trusted_devices") or [],
             "created_at": data.get("created_at") or now,
             "updated_at": data.get("updated_at") or now,
         }
@@ -328,83 +327,6 @@ class UserRepository(BaseRepository):
             tot_res = await session.execute(select(func.count()).select_from(User))
             total = tot_res.scalar() or 0
             return {"by_role": stats, "total_users": total}
-
-    async def add_trusted_device(self, user_id: str, device_doc: dict) -> None:
-        if not user_id:
-            return
-
-        async with self.session_factory() as session:
-            stmt = select(User.trusted_devices).where(User.id == str(user_id))
-            res = await session.execute(stmt)
-            devices = list(res.scalar_one_or_none() or [])
-            devices.append(device_doc)
-            upd_stmt = update(User).where(User.id == str(user_id)).values(trusted_devices=devices)
-            await session.execute(upd_stmt)
-            await session.commit()
-        return
-
-    async def touch_trusted_device(self, user_id: str, device_hash: str) -> None:
-        if not user_id or not device_hash:
-            return
-        now = datetime.now(timezone.utc)
-
-        async with self.session_factory() as session:
-            stmt = select(User.trusted_devices).where(User.id == str(user_id))
-            res = await session.execute(stmt)
-            devices = list(res.scalar_one_or_none() or [])
-            updated = False
-            for d in devices:
-                if d.get("device_hash") == device_hash:
-                    d["last_used_at"] = now.isoformat()
-                    updated = True
-            if updated:
-                upd_stmt = update(User).where(User.id == str(user_id)).values(trusted_devices=devices)
-                await session.execute(upd_stmt)
-                await session.commit()
-        return
-
-    async def is_device_trusted(self, user: UserModel, device_hash: str) -> bool:
-        now = datetime.now(timezone.utc)
-        for d in user.trusted_devices:
-            if d.device_hash == device_hash:
-                expires_at = d.expires_at
-                if expires_at.tzinfo is None:
-                    expires_at = expires_at.replace(tzinfo=timezone.utc)
-                if expires_at > now:
-                    return True
-        return False
-
-    async def prune_expired_devices(self, user_id: str) -> None:
-        now = datetime.now(timezone.utc)
-
-        async with self.session_factory() as session:
-            stmt = select(User.trusted_devices).where(User.id == str(user_id))
-            res = await session.execute(stmt)
-            devices = list(res.scalar_one_or_none() or [])
-            valid_devices = []
-            for d in devices:
-                exp = d.get("expires_at")
-                if isinstance(exp, str):
-                    try:
-                        exp_dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
-                        if exp_dt.tzinfo is None:
-                            exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-                        if exp_dt >= now:
-                            valid_devices.append(d)
-                    except Exception:
-                        valid_devices.append(d)
-                elif isinstance(exp, datetime):
-                    if exp.tzinfo is None:
-                        exp = exp.replace(tzinfo=timezone.utc)
-                    if exp >= now:
-                        valid_devices.append(d)
-                else:
-                    valid_devices.append(d)
-
-            upd_stmt = update(User).where(User.id == str(user_id)).values(trusted_devices=valid_devices)
-            await session.execute(upd_stmt)
-            await session.commit()
-        return
 
     async def add_auth_method(self, user_id: str, method: str) -> None:
         if not user_id:

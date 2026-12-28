@@ -170,6 +170,7 @@ async def list_jobs(
     location: Optional[str] = Query(default=None, description="Location substring filter"),
     min_years: Optional[float] = Query(default=None, description="Maximum required experience years"),
     skill: Optional[str] = Query(default=None, description="Required skill filter"),
+    cursor: Optional[str] = Query(default=None, description="Keyset cursor for infinite scroll"),
     limit: int = Query(default=30, ge=1, le=100),
     skip: int = Query(default=0, ge=0),
     current_user: Optional[UserModel] = Depends(get_optional_current_user),
@@ -177,12 +178,12 @@ async def list_jobs(
 ):
     if not hasattr(job_repo, "list_jobs"):
         job_repo = get_job_repo()
-    docs, total = await job_repo.list_jobs(
-        search=search, work_mode=work_mode, location=location, min_years=min_years, skill=skill, skip=skip, limit=limit
+    docs, total, next_cursor, has_more = await job_repo.list_jobs(
+        search=search, work_mode=work_mode, location=location, min_years=min_years, skill=skill, cursor=cursor, skip=skip, limit=limit
     )
     applied_job_ids = await job_repo.get_user_applied_job_ids(str(current_user.id)) if current_user else set()
     jobs = [_serialize_job_item(d, applied_ids=applied_job_ids, fallback_company="Leading Employer") for d in docs]
-    return {"jobs": jobs, "total": total, "limit": limit, "skip": skip}
+    return {"jobs": jobs, "total": total, "limit": limit, "skip": skip, "next_cursor": next_cursor, "has_more": has_more}
 
 
 @router.get("/applications/my")

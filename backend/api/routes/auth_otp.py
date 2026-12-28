@@ -18,20 +18,15 @@ from core.security import (
     decode_token,
     verify_password_async,
     hash_password_async,
-    generate_device_id,
-    hash_device_id,
-    verify_device_id,
-    generate_challenge_token,
 )
 from schemas.user_schema import (
-    UserRole, UserStatus, AuthProvider, TrustedDevice,
+    UserRole, UserStatus, AuthProvider,
     SignupRequest, LoginRequest, MessageResponse,
 )
 from schemas.otp_schema import (
     OTPPurpose,
     VerifyEmailRequest, ResendOtpRequest, ForgotPasswordRequest,
-    VerifyResetOtpRequest, ResetPasswordRequest, VerifyLoginOtpRequest,
-    LoginChallengeResponse, OtpMessageResponse,
+    VerifyResetOtpRequest, ResetPasswordRequest, OtpMessageResponse,
 )
 from repositories.user_repo import UserRepository
 from repositories.otp_repo import OTPRepository
@@ -282,33 +277,6 @@ async def login(
             detail="Please verify your email before logging in.",
         )
 
-    # ── Secure login / trusted device check (FEATURE 4) ────────────────────
-    if settings.REQUIRE_OTP_FOR_NEW_DEVICE:
-        device_cookie = request.cookies.get(settings.TRUSTED_DEVICE_COOKIE_NAME)
-        trusted = False
-        matched_hash = None
-        if device_cookie:
-            for d in user.trusted_devices:
-                if verify_device_id(device_cookie, d.device_hash):
-                    trusted = True
-                    matched_hash = d.device_hash
-                    break
-                # verify_device_id can't reverse a hash to compare directly if we hashed a
-                # random per-login salt; since we hash the raw cookie value itself here it's
-                # a straight bcrypt/argon2 verify, so this loop is correct and O(devices).
-
-        if trusted:
-            await user_repo.touch_trusted_device(str(user.id), matched_hash)
-        else:
-            # Untrusted device — issue login OTP challenge instead of tokens
-            await otp_service.issue(user.email, user.full_name, OTPPurpose.LOGIN_VERIFICATION)
-            challenge_token = generate_challenge_token(
-                subject=str(user.id),
-                purpose="login_verification",
-                expires_minutes=settings.LOGIN_CHALLENGE_EXPIRE_MINUTES,
-            )
-            return LoginChallengeResponse(challenge_token=challenge_token)
-
     background_tasks.add_task(user_repo.update_last_login, str(user.id))
     # Track last_login_method for password login
     background_tasks.add_task(user_repo.update_last_login_method, str(user.id), "password")
@@ -317,44 +285,6 @@ async def login(
     logger.info("User logged in", user_id=str(user.id), email=user.email)
 
     return await build_and_persist_tokens(user, user_repo)
-
-
-# ─── POST /auth/verify-login-otp ──────────────────────────────────────────────
-@router.post("/verify-login-otp", dependencies=[Depends(rate_limit(10, 60))])
-async def verify_login_otp(
-    request: Request,
-    payload: VerifyLoginOtpRequest,
-    background_tasks: BackgroundTasks,
-    user_repo: UserRepository = Depends(get_user_repo),
-    otp_service: OTPService = Depends(get_otp_service),
-    otp_repo: OTPRepository = Depends(get_otp_repo),
-):
-    """Completes a challenged login: verifies the OTP, trusts this device, and issues tokens."""
-    challenge = decode_token(payload.challenge_token)
-    if not challenge or challenge.get("type") != "challenge" or challenge.get("purpose") != "login_verification":
-        raise HTTPException(status_code=401, detail="Invalid or expired login challenge. Please log in again.")
-
-    user_id = challenge.get("sub")
-    user = await user_repo.get_by_id(user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found.")
-
-    await verify_otp_and_consume(user.email, OTPPurpose.LOGIN_VERIFICATION, payload.otp, otp_service, otp_repo)
-
-    # Trust this device going forward
-    device_id_plain = generate_device_id()
-    device_doc = TrustedDevice(
-        device_hash=hash_device_id(device_id_plain),
-        user_agent=request.headers.get("user-agent"),
-        ip=request.client.host if request.client else None,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=settings.TRUSTED_DEVICE_EXPIRE_DAYS),
-    ).model_dump()
-    await user_repo.add_trusted_device(str(user.id), device_doc)
-    await user_repo.prune_expired_devices(str(user.id))
-
-    background_tasks.add_task(user_repo.update_last_login, str(user.id))
-
-    return await build_and_persist_tokens(user, user_repo, trusted_device_id_plain=device_id_plain)
 
 
 # ─── POST /auth/forgot-password ───────────────────────────────────────────────

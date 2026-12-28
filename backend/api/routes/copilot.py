@@ -16,7 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from fastapi.sse import EventSourceResponse
 
 from api.deps import (
-    get_current_active_user,
+    get_current_user,
     get_db,
     get_resume_repo,
     get_result_repo,
@@ -49,7 +49,7 @@ async def chat_copilot_v2(
     request: Request,
     payload: CopilotV2ChatPayload,
     background_tasks: BackgroundTasks,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     db=Depends(get_db),
     resume_repo: ResumeRepository = Depends(get_resume_repo),
     result_repo: ResultRepository = Depends(get_result_repo),
@@ -104,7 +104,7 @@ async def list_sessions(
     cursor: Optional[str] = Query(None, description="Cursor for pagination (session _id)"),
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
     include_archived: bool = Query(False, description="Include archived threads"),
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -126,7 +126,7 @@ async def list_sessions(
 @router.post("/sessions", status_code=status.HTTP_201_CREATED)
 async def create_session(
     payload: CreateSessionPayload,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -146,7 +146,7 @@ async def create_session(
 @router.get("/sessions/{session_id}")
 async def get_session(
     session_id: str,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -165,7 +165,7 @@ async def get_session(
 async def update_session(
     session_id: str,
     payload: UpdateSessionPayload,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -190,7 +190,7 @@ async def update_session(
 @router.delete("/sessions/{session_id}")
 async def delete_session(
     session_id: str,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -210,7 +210,7 @@ async def get_session_messages(
     session_id: str,
     limit: int = Query(50, ge=1, le=200),
     before_id: Optional[str] = Query(None, description="Cursor for older messages"),
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -238,7 +238,7 @@ async def get_session_messages(
 async def regenerate_last_turn(
     session_id: str,
     request: Request,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     db=Depends(get_db),
     resume_repo: ResumeRepository = Depends(get_resume_repo),
     result_repo: ResultRepository = Depends(get_result_repo),
@@ -286,7 +286,7 @@ async def regenerate_last_turn(
 async def record_feedback(
     message_id: str,
     payload: MessageFeedbackPayload,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -312,7 +312,7 @@ async def record_feedback(
 @router.post("/migrate-local")
 async def migrate_local_history(
     payload: MigrateLocalPayload,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -336,7 +336,7 @@ async def migrate_local_history(
 
 @router.get("/memory")
 async def get_copilot_memory(
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """
@@ -352,7 +352,7 @@ async def get_copilot_memory(
 @router.delete("/memory/{key}")
 async def delete_copilot_memory(
     key: str,
-    current_user: UserModel = Depends(get_current_active_user),
+    current_user: UserModel = Depends(get_current_user),
     copilot_repo: CopilotRepository = Depends(get_copilot_repo),
 ):
     """

@@ -18,6 +18,8 @@ const LINKEDIN_REDIRECT_URI = getOAuthRedirectUri(import.meta.env.VITE_LINKEDIN_
 const GITHUB_CLIENT_ID = import.meta.env.VITE_GITHUB_CLIENT_ID || 'Ov23liO6t7Tun6tzlpYq';
 const GITHUB_REDIRECT_URI = getOAuthRedirectUri(import.meta.env.VITE_GITHUB_REDIRECT_URI, '/github-callback');
 
+import { getSavedViewContext, setSavedViewContext } from '../utils/roleUtils'
+
 // ─── Smart redirect: respect the user's role and view context ──────────────
 export function getSmartRedirectPath(userRoles, preferredRole = null) {
   const normalised = (Array.isArray(userRoles) ? userRoles : [userRoles])
@@ -26,7 +28,7 @@ export function getSmartRedirectPath(userRoles, preferredRole = null) {
 
   const ENTERPRISE_ROLES = ['admin', 'platform_admin', 'executive', 'exec', 'recruiter', 'interviewer']
   const hasEnterpriseRole = normalised.some((r) => ENTERPRISE_ROLES.includes(r))
-  const savedCtx = localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context')
+  const savedCtx = getSavedViewContext()
 
   const getEnterprisePath = () => {
     if (normalised.includes('admin') || normalised.includes('platform_admin')) return '/admin'
@@ -38,7 +40,7 @@ export function getSmartRedirectPath(userRoles, preferredRole = null) {
 
   // 1. Admin always goes to /admin
   if (normalised.includes('admin') || normalised.includes('platform_admin')) {
-    try { localStorage.setItem('careershala_view_context', 'employer') } catch (_) {}
+    setSavedViewContext('employer')
     return '/admin'
   }
 
@@ -46,17 +48,17 @@ export function getSmartRedirectPath(userRoles, preferredRole = null) {
   if (hasEnterpriseRole) {
     // Only return candidate dashboard if user specifically logged in as candidate on a dual-role account
     if (preferredRole === 'candidate' && normalised.includes('candidate') && savedCtx === 'candidate') {
-      try { localStorage.setItem('careershala_view_context', 'candidate') } catch (_) {}
+      setSavedViewContext('candidate')
       return '/dashboard'
     }
 
     // Default for any enterprise account is ALWAYS their enterprise dashboard
-    try { localStorage.setItem('careershala_view_context', 'employer') } catch (_) {}
+    setSavedViewContext('employer')
     return getEnterprisePath()
   }
 
   // 2. Pure candidate user
-  try { localStorage.setItem('careershala_view_context', 'candidate') } catch (_) {}
+  setSavedViewContext('candidate')
   return '/dashboard'
 }
 
@@ -119,14 +121,6 @@ export default function Login() {
     setLoading(true)
     try {
       const result = await login(email, password, selectedRole)
-
-      if (result?.requires_otp) {
-        toast('Verify it’s you — check your email for a code', { icon: '🔐' })
-        navigate('/verify-email', {
-          state: { email, challengeToken: result.challenge_token, mode: 'login' },
-        })
-        return
-      }
 
       toast.success('Welcome back! 🚀')
       const userRoles = (Array.isArray(result?.user?.roles) && result?.user?.roles?.length > 0)

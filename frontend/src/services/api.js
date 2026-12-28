@@ -245,7 +245,6 @@ export const matchATS = (p) => {
   return api.post('/ats/match', p)
 }
 
-export const getATSHistory = (p, config) => api.get('/ats/history', { params: p, ...config })
 export const getLatestATSResult = () => api.get('/ats/latest')
 
 export const recompileResumePdf = (p) => api.post('/enhance/recompile-pdf', p)

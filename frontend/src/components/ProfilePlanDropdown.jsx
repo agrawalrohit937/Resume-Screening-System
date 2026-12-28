@@ -20,6 +20,7 @@ import {
   Users
 } from 'lucide-react'
 import Crown, { getCrownVariant } from './common/Crown'
+import { getNormalizedRoles, getSavedViewContext, setSavedViewContext } from '../utils/roleUtils'
 import { useAuth } from '../context/AuthContext'
 import { resolveAvatarUrl, getInitials } from '../utils/avatarUtils'
 import AvatarRing, { getUserPlan } from './AvatarRing'
@@ -60,22 +61,16 @@ function ProfilePlanDropdown({ user: propUser, onClose }) {
   const user = propUser || authUser
 
   // Role detection
-  const userRolesArray = Array.isArray(user?.roles) 
-    ? user.roles.map((r) => String(r).toLowerCase().trim()) 
-    : []
-  const userRoles = [
-    ...userRolesArray,
-    user?.role,
-  ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
+  const {
+    isAdmin,
+    isExecutive,
+    isRecruiter,
+    isInterviewer,
+    hasEmployerRole,
+    hasCandidateRole,
+  } = getNormalizedRoles(user)
 
-  const isAdmin = userRoles.includes('admin') || userRoles.includes('platform_admin')
-  const isExecutive = userRoles.includes('exec') || userRoles.includes('executive')
-  const isInterviewer = userRoles.includes('interviewer')
-  const isRecruiter = userRoles.includes('recruiter')
-  const hasCandidateRole = userRoles.includes('candidate') || (!user?.roles && String(user?.role).toLowerCase().trim() === 'candidate')
-  const hasEmployerRole = isAdmin || isExecutive || isInterviewer || isRecruiter
-
-  const savedContext = typeof window !== 'undefined' ? (localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context')) : null
+  const savedContext = getSavedViewContext()
   const isCandidateView = savedContext === 'candidate' && hasCandidateRole
 
   let effectiveRole = 'candidate'
@@ -141,7 +136,7 @@ function ProfilePlanDropdown({ user: propUser, onClose }) {
 
   const handleSwitchContext = () => {
     const nextContext = isCandidateView ? 'employer' : 'candidate'
-    localStorage.setItem('careershala_view_context', nextContext)
+    setSavedViewContext(nextContext)
     onClose?.()
     if (nextContext === 'candidate') {
       navigate('/dashboard')

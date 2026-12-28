@@ -1,7 +1,7 @@
 import axios from 'axios'
 import api from './api'
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'
+const API_BASE = import.meta.env.VITE_API_URL || '/api/v1'
 
 // Bare axios instance — no auth token — for the public verify endpoint.
 // Works for a recruiter who has never logged in.

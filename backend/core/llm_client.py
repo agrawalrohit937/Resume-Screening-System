@@ -254,18 +254,3 @@ gemini_key_pool = GeminiKeyPool()
 def get_groq_client(model_name: str = "openai/gpt-oss-120b", temperature: float = 0.7) -> ChatGroq:
     """Returns a ChatGroq client initialized with the next rotated key in the Groq pool."""
     return groq_key_pool.get_client(model_name=model_name, temperature=temperature)
-
-
-def get_gemini_client() -> Optional[genai.Client]:
-    """Returns a Google GenAI client initialized with the next rotated key in the Gemini pool."""
-    return gemini_key_pool.get_client()
-
-
-def get_next_groq_key() -> Optional[str]:
-    """Returns the next rotated Groq API key string."""
-    return groq_key_pool.get_next_key()
-
-
-def get_next_gemini_key() -> Optional[str]:
-    """Returns the next rotated Gemini API key string."""
-    return gemini_key_pool.get_next_key()

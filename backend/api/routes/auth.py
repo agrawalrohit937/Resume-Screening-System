@@ -10,7 +10,6 @@ router rather than a monolith covering every auth concern.
 import structlog
 
 from typing import Any, Optional
-import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse

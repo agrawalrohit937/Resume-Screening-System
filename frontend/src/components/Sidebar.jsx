@@ -1,5 +1,10 @@
 import { useEffect, useState, memo, useRef } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import {
+  getNormalizedRoles,
+  getSavedViewContext,
+  setSavedViewContext,
+} from '../utils/roleUtils'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   LayoutDashboard,
@@ -42,7 +47,6 @@ import {
   RECRUITER_PRIMARY_SECTIONS,
   INTERVIEWER_PRIMARY_SECTIONS,
   EMPLOYER_ACCOUNT_SECTION,
-  VIEW_MODES,
   prefetchRoute,
 } from './sidebar/sidebarConfig'
 
@@ -107,60 +111,16 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
     }
   }
 
-  const [adminViewMode, setAdminViewMode] = useState(() => {
-    if (typeof window === 'undefined') return 'admin'
-    return localStorage.getItem('admin_view_mode') || 'admin'
-  })
-  const [viewModeOpen, setViewModeOpen] = useState(false)
-  const viewModeRef = useRef(null)
-
-  useEffect(() => {
-    setViewModeOpen(false)
-  }, [location.pathname, location.key])
-
-  // Close dropdown on outside click/touch anywhere on the screen (capture phase)
-  useEffect(() => {
-    if (!viewModeOpen) return
-    const handleOutsideClick = (e) => {
-      if (viewModeRef.current && !viewModeRef.current.contains(e.target)) {
-        setViewModeOpen(false)
-      }
-    }
-    window.addEventListener('click', handleOutsideClick, true)
-    window.addEventListener('touchstart', handleOutsideClick, true)
-    return () => {
-      window.removeEventListener('click', handleOutsideClick, true)
-      window.removeEventListener('touchstart', handleOutsideClick, true)
-    }
-  }, [viewModeOpen])
-
-  const switchViewMode = (mode) => {
-    setViewModeOpen(false)
-    setAdminViewMode(mode)
-    localStorage.setItem('admin_view_mode', mode)
-    onNavigate?.()
-    const vm = VIEW_MODES.find(v => v.key === mode)
-    if (vm && vm.defaultPath && location.pathname !== vm.defaultPath) {
-      navigate(vm.defaultPath)
-    }
-  }
-
-  const userRolesArray = Array.isArray(user?.roles) 
-    ? user.roles.map((r) => String(r).toLowerCase().trim()) 
-    : []
-  const userRoles = [
-    ...userRolesArray,
-    user?.role,
-  ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
-
-  // Strict check: candidate toggle is ONLY permitted if 'candidate' is present in DB user.roles
-  const hasCandidateRole = userRolesArray.includes('candidate') || (!user?.roles && String(user?.role).toLowerCase().trim() === 'candidate')
-  const isPlatformAdmin = userRoles.includes('platform_admin') || userRoles.includes('admin') || user?.role === 'admin'
-  const isExecutive = userRoles.includes('executive') || userRoles.includes('exec')
-  const isRecruiterRole = userRoles.includes('recruiter')
-  const isInterviewerRole = userRoles.includes('interviewer')
-  const isAdmin = user?.role === 'admin' || isPlatformAdmin
-  const hasEmployerRole = isExecutive || isRecruiterRole || isInterviewerRole || isAdmin
+  const {
+    userRolesArray,
+    isAdmin,
+    isExecutive,
+    isRecruiter: isRecruiterRole,
+    isInterviewer: isInterviewerRole,
+    hasEmployerRole,
+    hasCandidateRole,
+  } = getNormalizedRoles(user)
+  const isPlatformAdmin = isAdmin
   const isEmployerUser = hasEmployerRole
   const isRecruiter = isEmployerUser
 
@@ -172,7 +132,7 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
   const [viewContext, setViewContext] = useState(() => {
     if (typeof window === 'undefined') return 'candidate'
     if (isAdmin) return 'employer'
-    const saved = localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context')
+    const saved = getSavedViewContext()
     if (saved === 'employer' || saved === 'candidate') {
       if (saved === 'employer' && !hasEmployerRole) return 'candidate'
       if (saved === 'candidate' && !hasCandidateRole && hasEmployerRole) return 'employer'
@@ -185,13 +145,13 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
   useEffect(() => {
     if (isAdmin && viewContext !== 'employer') {
       setViewContext('employer')
-      localStorage.setItem('careershala_view_context', 'employer')
+      setSavedViewContext('employer')
     } else if (!hasEmployerRole && viewContext === 'employer') {
       setViewContext('candidate')
-      localStorage.setItem('careershala_view_context', 'candidate')
+      setSavedViewContext('candidate')
     } else if (!hasCandidateRole && hasEmployerRole && viewContext === 'candidate') {
       setViewContext('employer')
-      localStorage.setItem('careershala_view_context', 'employer')
+      setSavedViewContext('employer')
     }
   }, [isAdmin, hasEmployerRole, hasCandidateRole, viewContext])
 
@@ -200,7 +160,7 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
     if (newContext === 'candidate' && !hasCandidateRole) return
     if (newContext === 'employer' && !hasEmployerRole) return
     setViewContext(newContext)
-    localStorage.setItem('careershala_view_context', newContext)
+    setSavedViewContext(newContext)
     onNavigate?.()
 
     if (newContext === 'candidate') {
@@ -230,21 +190,26 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
   const getNavSections = () => {
     if (!user) return CANDIDATE_NAV_SECTIONS
 
+    // Admin view: dedicated Admin navigation only
+    if (isAdmin) {
+      return ADMIN_NAV_SECTIONS
+    }
+
     // Candidate view: strictly candidate routes only
     if (viewContext === 'candidate' || !hasEmployerRole) {
       return CANDIDATE_NAV_SECTIONS
     }
 
-    const isExecutiveRole = isExecutive || adminViewMode === 'exec'
+    const isExecutiveRole = isExecutive
     const profileLabel = isExecutiveRole
       ? 'Executive Profile'
-      : isRecruiterRole || adminViewMode === 'recruiter'
+      : isRecruiterRole
       ? 'Recruiter Profile'
-      : isInterviewerRole || adminViewMode === 'interviewer'
+      : isInterviewerRole
       ? 'Interviewer Profile'
       : 'Profile'
 
-    const canAccessBillingAndSettings = isExecutive || (isAdmin && (adminViewMode === 'admin' || adminViewMode === 'exec'))
+    const canAccessBillingAndSettings = isExecutive
 
     const accountSection = {
       title: 'Management & Support',
@@ -258,15 +223,6 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
           : []),
         { to: '/support', label: 'Support Tickets', icon: Icons.support },
       ],
-    }
-
-    // Employer view for Admin:
-    if (isAdmin) {
-      if (adminViewMode === 'candidate') return CANDIDATE_NAV_SECTIONS
-      if (adminViewMode === 'interviewer') return [...INTERVIEWER_PRIMARY_SECTIONS, accountSection]
-      if (adminViewMode === 'exec') return [...EXEC_PRIMARY_SECTIONS, accountSection]
-      if (adminViewMode === 'recruiter') return [...RECRUITER_PRIMARY_SECTIONS, accountSection]
-      return ADMIN_NAV_SECTIONS
     }
 
     // Employer view: strictly employer routes only, deduplicated, single unified Management & Support section
@@ -302,7 +258,6 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
   }
 
   const visibleSections = getNavSections()
-  const currentViewMode = VIEW_MODES.find(v => v.key === adminViewMode) || VIEW_MODES[0]
   const crownVariant = getCrownVariant(user)
   const hasCrown = Boolean(crownVariant)
   const isPremium = crownVariant === 'gold'
@@ -378,109 +333,6 @@ const Sidebar = memo(function Sidebar({ collapsed, onToggle, mobile = false, onN
           </button>
         )}
       </div>
-
-      {/* ── Admin View Mode Switcher (Always upper side for Admin) ─────── */}
-      {isAdmin && (
-        <div className={`shrink-0 border-b border-slate-100 relative z-30 ${isCompact ? 'px-2 py-2.5' : 'px-3 py-2.5'}`}>
-          {isCompact ? (
-            /* Compact: cycle through modes on click */
-            <button
-              onClick={() => {
-                const modes = VIEW_MODES.map(v => v.key)
-                const nextIdx = (modes.indexOf(adminViewMode) + 1) % modes.length
-                switchViewMode(modes[nextIdx])
-              }}
-              title={`View: ${currentViewMode.label} (click to switch)`}
-              className="w-full flex items-center justify-center"
-            >
-              <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center transition-all hover:scale-105"
-                style={{ backgroundColor: currentViewMode.color + '15' }}
-              >
-                <currentViewMode.icon className="w-4 h-4" style={{ color: currentViewMode.color }} />
-              </div>
-            </button>
-          ) : (
-            /* Expanded: dropdown selector */
-            <div className="relative z-50" ref={viewModeRef}>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setViewModeOpen(p => !p)
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border transition-all hover:shadow-sm active:scale-[0.98] cursor-pointer touch-manipulation"
-                style={{
-                  backgroundColor: currentViewMode.color + '08',
-                  borderColor: currentViewMode.color + '25',
-                }}
-              >
-                <div
-                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: currentViewMode.color + '18' }}
-                >
-                  <currentViewMode.icon className="w-3.5 h-3.5" style={{ color: currentViewMode.color }} />
-                </div>
-                <div className="flex-1 text-left min-w-0">
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-none">View Mode</p>
-                  <p className="text-[12px] font-bold truncate mt-0.5 leading-none" style={{ color: currentViewMode.color }}>
-                    {currentViewMode.label}
-                  </p>
-                </div>
-                <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${viewModeOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {viewModeOpen && (
-                <>
-                  {/* Invisible backdrop inside sidebar container */}
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setViewModeOpen(false)
-                    }}
-                  />
-                  <div
-                    className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl border border-slate-200 shadow-xl z-50 overflow-hidden"
-                  >
-                    <div className="p-1">
-                      {VIEW_MODES.map(v => {
-                        const active = adminViewMode === v.key
-                        return (
-                          <button
-                            key={v.key}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setViewModeOpen(false)
-                              switchViewMode(v.key)
-                            }}
-                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] font-semibold transition-all cursor-pointer touch-manipulation ${
-                              active
-                                ? 'font-bold'
-                                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                            }`}
-                            style={active ? { backgroundColor: v.color + '12', color: v.color } : {}}
-                          >
-                            <v.icon className="w-4 h-4" style={{ color: v.color }} />
-                            <span className="flex-1 text-left">{v.label}</span>
-                            {active && <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: v.color }} />}
-                          </button>
-                        )
-                      })}
-                    </div>
-                    <div className="px-3 py-2 bg-slate-50 border-t border-slate-100">
-                      <p className="text-[9.5px] text-slate-400 font-medium leading-snug">
-                        Switch view to test different user experiences
-                      </p>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* ── Context Switcher (Candidate vs. Employer) strictly for Multi-Hat Users ─────── */}
       {canSwitchContext && (

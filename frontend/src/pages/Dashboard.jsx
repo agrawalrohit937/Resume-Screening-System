@@ -9,12 +9,13 @@ import {
   Globe, ShieldCheck, ArrowUpRight, FolderGit2, Code2, Layers
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { getMyAnalytics, getATSHistory, getResumes } from '../services/api'
+import { getMyAnalytics, getResumes } from '../services/api'
 import { getGamificationProfile } from '../services/interviewApi'
 import Card from '../components/Card'
 import SectionHeader from '../components/SectionHeader'
 import StatBox from '../components/StatBox'
 import RecommendedJobs from '../components/RecommendedJobs'
+import { getNormalizedRoles, getSavedViewContext, setSavedViewContext } from '../utils/roleUtils'
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -23,7 +24,6 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(false)
   
   const [analytics, setAnalytics] = useState(null)
-  const [history, setHistory] = useState([])
   const [gami, setGami] = useState(null)
   const [resumeCount, setResumeCount] = useState(0)
   const [scoreTrend, setScoreTrend] = useState([])
@@ -38,7 +38,6 @@ export default function Dashboard() {
           setAnalytics(data.analytics)
           setScoreTrend(data.scoreTrend || [])
         }
-        setHistory(data.history || [])
         if (data.gami) setGami(data.gami)
         setResumeCount(data.resumeCount || 0)
         setLoading(false)
@@ -54,28 +53,19 @@ export default function Dashboard() {
   // switched to candidate view context.
   useEffect(() => {
     if (!user) return
-    const userRoles = [
-      ...(Array.isArray(user?.roles) ? user.roles : []),
-      user?.role,
-    ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
+    const { isAdmin, isExecutive, isInterviewer, hasEmployerRole } = getNormalizedRoles(user)
+    const savedCtx = getSavedViewContext()
 
-    const ENTERPRISE_ROLES = ['admin', 'platform_admin', 'executive', 'exec', 'recruiter', 'interviewer']
-    const hasEnterpriseRole = userRoles.some((r) => ENTERPRISE_ROLES.includes(r))
-    const savedCtx = localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context')
-
-    const isAdmin = userRoles.includes('admin') || userRoles.includes('platform_admin')
     if (isAdmin) {
-      try { localStorage.setItem('careershala_view_context', 'employer') } catch (_) {}
+      setSavedViewContext('employer')
       navigate('/admin', { replace: true })
       return
     }
 
-    if (hasEnterpriseRole && savedCtx !== 'candidate') {
-      if (userRoles.includes('admin') || userRoles.includes('platform_admin')) {
-        navigate('/admin', { replace: true })
-      } else if (userRoles.includes('executive') || userRoles.includes('exec')) {
+    if (hasEmployerRole && savedCtx !== 'candidate') {
+      if (isExecutive) {
         navigate('/exec/dashboard', { replace: true })
-      } else if (userRoles.includes('interviewer')) {
+      } else if (isInterviewer) {
         navigate('/interviewer/dashboard', { replace: true })
       } else {
         navigate('/recruiter/dashboard', { replace: true })
@@ -121,15 +111,7 @@ export default function Dashboard() {
       })
       .catch(() => {})
 
-    // 3. Fetch ATS History independently
-    getATSHistory({ page_size: 5 }, { signal: controller.signal })
-      .then((h) => {
-        if (!mounted || !h?.data?.items) return
-        setHistory(h.data.items)
-      })
-      .catch(() => {})
-
-    // 4. Fetch Deep Analytics & Score Trends in background
+    // 3. Fetch Deep Analytics & Score Trends in background
     getMyAnalytics(undefined, { signal: controller.signal })
       .then((a) => {
         if (!mounted) return
@@ -266,15 +248,7 @@ export default function Dashboard() {
   const trendDirection = trendPoints.length >= 2 && trendPoints[trendPoints.length - 1].score >= trendPoints[0].score ? 'up' : 'down'
 
   // Activity Feed
-  const activityList = analytics?.activity_feed && analytics.activity_feed.length > 0
-    ? analytics.activity_feed
-    : history.slice(0, 5).map(h => ({
-        id: h.result_id || Math.random().toString(),
-        type: h.recommendation?.includes('interview') ? 'interview' : 'ats_scan',
-        title: h.recommendation?.includes('interview') ? 'Interview Practice' : 'ATS Resume Scan',
-        detail: h.final_score ? `Score: ${normalizeScore(h.final_score)}%` : 'Completed',
-        created_at: h.created_at,
-      }))
+  const activityList = analytics?.activity_feed || []
 
   const openCopilot = () => window.dispatchEvent(new Event('careershala:open-copilot'))
 
@@ -717,7 +691,6 @@ export default function Dashboard() {
           <SectionHeader 
             title="Activity Stream" 
             subtitle="Recent applications, evaluations, and mock sessions"
-            action={<Link to="/analytics" className="text-xs font-bold text-blue-600 hover:text-blue-800 transition">View All</Link>}
           />
           <Card className="p-4 sm:p-6">
             {activityList.length === 0 ? (

@@ -128,17 +128,6 @@ def set_auth_cookies(response: JSONResponse, token_data: TokenResponse) -> None:
     response.set_cookie(key="refresh_token", value=token_data.refresh_token, **COOKIE_SETTINGS)
 
 
-def set_trusted_device_cookie(response: JSONResponse, device_id_plain: str) -> None:
-    response.set_cookie(
-        key=settings.TRUSTED_DEVICE_COOKIE_NAME,
-        value=device_id_plain,
-        httponly=True,
-        secure=False,
-        samesite="lax",
-        max_age=settings.TRUSTED_DEVICE_EXPIRE_DAYS * 24 * 3600,
-    )
-
-
 import asyncio
 import uuid
 from services.token_service import TokenService
@@ -146,7 +135,6 @@ from services.token_service import TokenService
 async def build_and_persist_tokens(
     user: UserModel,
     user_repo: UserRepository,
-    trusted_device_id_plain: str | None = None,
 ) -> JSONResponse:
     """Builds tokens, persists the refresh token for rotation, registers with TokenService concurrently,
     and returns a JSONResponse with auth cookies already set."""
@@ -182,8 +170,6 @@ async def build_and_persist_tokens(
 
     response = JSONResponse(content=jsonable_encoder(token_data))
     set_auth_cookies(response, token_data)
-    if trusted_device_id_plain:
-        set_trusted_device_cookie(response, trusted_device_id_plain)
     return response
 
 

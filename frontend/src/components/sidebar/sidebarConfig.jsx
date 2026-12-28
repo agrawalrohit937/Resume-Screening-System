@@ -10,7 +10,6 @@ import {
   Shield,
   UserCircle,
   Briefcase,
-  Crown as LucideCrown,
   Settings,
   Building2,
   CreditCard,
@@ -84,8 +83,6 @@ export const ADMIN_NAV_SECTIONS = [
     title: 'Admin Management',
     items: [
       { to: '/admin', label: 'Admin Dashboard', icon: Icons.admin },
-      { to: '/recruiter', label: 'Manage Job Postings', icon: Icons.recruiter },
-      { to: '/jobs', label: 'Explore Feed', icon: Icons.dashboard },
     ],
   },
   {
@@ -137,10 +134,6 @@ export const INTERVIEWER_PRIMARY_SECTIONS = [
       { to: '/live-interview', label: 'Live Session Mock', icon: Icons.liveInterview },
     ],
   },
-  {
-    title: 'Organization',
-    items: [{ to: '/recruiter/company', label: 'Company Profile', icon: Icons.building }],
-  },
 ]
 
 export const EMPLOYER_ACCOUNT_SECTION = {
@@ -152,14 +145,6 @@ export const EMPLOYER_ACCOUNT_SECTION = {
     { to: '/support', label: 'Support Tickets', icon: Icons.support },
   ],
 }
-
-export const VIEW_MODES = [
-  { key: 'admin', label: 'Admin', icon: Shield, color: '#6366F1', defaultPath: '/admin' },
-  { key: 'candidate', label: 'Candidate', icon: UserCircle, color: '#2E9BDA', defaultPath: '/dashboard' },
-  { key: 'exec', label: 'Executive', icon: LucideCrown, color: '#10B981', defaultPath: '/recruiter/dashboard' },
-  { key: 'recruiter', label: 'HR Recruiter', icon: UserSearch, color: '#059669', defaultPath: '/recruiter/dashboard' },
-  { key: 'interviewer', label: 'Tech Interviewer', icon: Check, color: '#3B82F6', defaultPath: '/interviewer/dashboard' },
-]
 
 export const ROUTE_PREFETCH = {
   '/dashboard': () => import('../../pages/Dashboard'),

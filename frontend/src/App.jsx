@@ -126,14 +126,17 @@ function RecruiterRoute({ children }) {
   if (!user) return <Navigate to="/login" replace />
 
   // RecruiterRoute protects job postings, applicant pipelines, and ATS settings.
-  // Technical Interviewers have their dedicated /interviewer/dashboard.
-  const allowedRoles = ['recruiter', 'admin', 'platform_admin', 'executive', 'exec']
+  // Platform Admins have their dedicated /admin console; Technical Interviewers have /interviewer/dashboard.
+  const allowedRoles = ['recruiter', 'executive', 'exec']
   const userRoles = [
     ...(Array.isArray(user?.roles) ? user.roles : []),
     user?.role,
   ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
 
   const isPlatformAdmin = userRoles.some((r) => ['admin', 'platform_admin'].includes(r))
+  if (isPlatformAdmin) {
+    return <Navigate to="/admin" replace />
+  }
   const hasEnterpriseRole =
     (typeof hasRole === 'function' && hasRole(allowedRoles)) ||
     userRoles.some((r) => allowedRoles.includes(r))
@@ -147,7 +150,7 @@ function RecruiterRoute({ children }) {
   }
 
   // If user only has candidate role or has no valid tenant, immediately redirect to /dashboard
-  if (!isPlatformAdmin && !hasValidTenant) {
+  if (!hasValidTenant) {
     return <Navigate to="/dashboard" replace />
   }
 

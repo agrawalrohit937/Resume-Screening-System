@@ -30,7 +30,12 @@ import {
   Search,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api, { scheduleLiveInterview, scheduleBulkLiveInterviews } from '../../services/api'
+import {
+  getJobApplications,
+  getMyPostedJobs,
+  scheduleLiveInterview,
+  scheduleBulkLiveInterviews,
+} from '../../services/api'
 import CustomDropdown from '../common/CustomDropdown'
 
 const DIFFICULTY_OPTIONS = [
@@ -114,7 +119,7 @@ export default function ScheduleLiveInterviewModal({
 
     setLoadingCandidates(true)
     try {
-      const res = await api.get(`/jobs/${jobId}/applicants`)
+      const res = await getJobApplications(jobId)
       const rawApps = res.data?.applicants || res.data?.applications || res.data || []
       const appsList = Array.isArray(rawApps) ? rawApps : []
       
@@ -153,17 +158,11 @@ export default function ScheduleLiveInterviewModal({
         try {
           let list = []
           try {
-            const res = await api.get('/jobs/me')
+            const res = await getMyPostedJobs()
             const raw = res.data?.jobs || res.data?.results || res.data || []
             list = Array.isArray(raw) ? raw : []
           } catch (e) {
-            try {
-              const resAlt = await api.get('/jobs/my-jobs')
-              const rawAlt = resAlt.data?.jobs || resAlt.data?.results || resAlt.data || []
-              list = Array.isArray(rawAlt) ? rawAlt : []
-            } catch (e2) {
-              console.warn('Jobs API error:', e2)
-            }
+            console.warn('Jobs API error:', e)
           }
 
           if (list.length === 0) {
