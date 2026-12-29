@@ -25,14 +25,13 @@ function PageContentSkeleton() {
 }
 
 import ProfilePlanDropdown from './ProfilePlanDropdown'
+import { getNormalizedRoles, isEmployerViewActive } from '../utils/roleUtils'
 import { CopilotProvider } from '../features/copilot'
 const CopilotSurface = lazy(() => import('../features/copilot/CopilotSurface'))
 
 const PAGE_TITLES = {
   '/dashboard': { title: 'Dashboard', sub: 'Career intelligence overview' },
-  '/upload': { title: 'Resume Library', sub: 'Upload and manage your resumes' },
   '/results': { title: 'ATS Matcher', sub: 'AI Semantic & Keyword scoring' },
-  '/analytics': { title: 'Analytics', sub: 'Performance trends & insights' },
   '/interview': { title: 'Mock Interview', sub: 'AI mock interview practice & instant feedback' },
   '/live-interview': { title: 'Live AI Interview', sub: 'Full session with camera & AI feedback' },
   '/github': { title: 'GitHub Analysis', sub: 'Profile & contribution insights' },
@@ -61,18 +60,8 @@ function MobileHeader({ onMenuToggle }) {
   const profileMenuRef = useRef(null)
   const dropdownRef = useRef(null)
 
-  const userRolesArray = Array.isArray(user?.roles) ? user.roles : []
-  const userRoles = [...userRolesArray, user?.role].filter(Boolean).map((r) => String(r).toLowerCase().trim())
-  const isPlatformAdmin = userRoles.includes('platform_admin') || userRoles.includes('admin') || user?.role === 'admin'
-  const isExecutive = userRoles.includes('executive') || userRoles.includes('exec')
-  const isInterviewerRole = userRoles.includes('interviewer')
-  const isRecruiterRole = userRoles.includes('recruiter')
-
-  const savedContext = typeof window !== 'undefined'
-    ? (localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context'))
-    : null
-  const hasEmployerRole = isExecutive || isRecruiterRole || isInterviewerRole || isPlatformAdmin
-  const isEmployerContext = isPlatformAdmin || savedContext === 'employer' || (!savedContext && hasEmployerRole)
+  const { isAdmin: isPlatformAdmin } = getNormalizedRoles(user)
+  const isEmployerContext = isEmployerViewActive(user)
 
   let homeRoute = '/dashboard'
   if (isEmployerContext) {

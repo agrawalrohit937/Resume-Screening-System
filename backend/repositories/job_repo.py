@@ -6,7 +6,7 @@ Handles job marketplace search, recruiter job management, applicant counts, and 
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 import structlog
-from sqlalchemy import select, update, delete, func, or_, Text
+from sqlalchemy import select, update, delete, func, or_, and_, Text
 from sqlalchemy.orm import joinedload, selectinload
 
 from core.config import settings
@@ -145,9 +145,10 @@ class JobRepository(BaseRepository):
         min_years: Optional[float] = None,
         skill: Optional[str] = None,
         status_list: Optional[List[str]] = None,
+        cursor: Optional[str] = None,
         skip: int = 0,
         limit: int = 30,
-    ) -> Tuple[List[dict], int]:
+    ) -> Tuple[List[dict], Optional[int], Optional[str], bool]:
         async with self.session_factory() as session:
             filters = []
 
@@ -192,22 +193,46 @@ class JobRepository(BaseRepository):
                     )
                 )
 
-            # Total count
-            count_stmt = select(func.count()).select_from(Job).where(*filters)
-            count_res = await session.execute(count_stmt)
-            total = count_res.scalar() or 0
+            # Total count (only computed on initial page; skipped on cursor scroll for O(log N) speed)
+            total: Optional[int] = None
+            if not cursor:
+                count_stmt = select(func.count()).select_from(Job).where(*filters)
+                count_res = await session.execute(count_stmt)
+                total = count_res.scalar() or 0
+            else:
+                try:
+                    ts_str, last_id = cursor.split("|", 1)
+                    cursor_dt = datetime.fromisoformat(ts_str)
+                    filters.append(
+                        or_(
+                            Job.created_at < cursor_dt,
+                            and_(Job.created_at == cursor_dt, Job.id < last_id),
+                        )
+                    )
+                except Exception:
+                    pass
 
-            # Data rows
+            # Data rows (fetch limit + 1 to detect has_more without extra COUNT)
             stmt = (
                 select(Job)
                 .where(*filters)
-                .order_by(Job.created_at.desc())
-                .offset(skip)
-                .limit(limit)
+                .order_by(Job.created_at.desc(), Job.id.desc())
             )
+            if not cursor and skip > 0:
+                stmt = stmt.offset(skip)
+            stmt = stmt.limit(limit + 1)
+
             res = await session.execute(stmt)
-            jobs = [_job_to_dict(r) for r in res.scalars().all()]
-            return jobs, total
+            rows = list(res.scalars().all())
+            has_more = len(rows) > limit
+            rows = rows[:limit]
+
+            next_cursor: Optional[str] = None
+            if has_more and rows and rows[-1].created_at is not None:
+                next_cursor = f"{rows[-1].created_at.isoformat()}|{rows[-1].id}"
+
+            jobs = [_job_to_dict(r) for r in rows]
+            return jobs, total, next_cursor, has_more
 
     async def list_by_recruiter(self, recruiter_id: str, skip: int = 0, limit: int = 50) -> Tuple[List[dict], int]:
         if not recruiter_id:

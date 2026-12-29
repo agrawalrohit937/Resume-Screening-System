@@ -67,7 +67,6 @@ export default function RecruiterDashboard() {
             return { data: null }
           }),
         ])
-        console.log("Fetched jobs state:", jobsRes)
         const payload = jobsRes?.data && typeof jobsRes.data === 'object' ? jobsRes.data : jobsRes
         const loadedJobs = Array.isArray(jobsRes)
           ? jobsRes

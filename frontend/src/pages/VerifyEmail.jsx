@@ -4,21 +4,15 @@ import toast from 'react-hot-toast'
 import { motion } from 'framer-motion'
 import { ShieldCheck, ArrowRight } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { getSmartRedirectPath } from './Login'
 
 const RESEND_COOLDOWN = 60
 
 export default function VerifyEmail() {
-  const { verifyEmail, verifyLoginOtp, resendOtp } = useAuth()
+  const { verifyEmail, resendOtp } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
-  // Two modes share this screen:
-  // 1) signup verification: location.state = { email }
-  // 2) secure-login challenge: location.state = { email, challengeToken, mode: 'login' }
   const email = location.state?.email
-  const challengeToken = location.state?.challengeToken
-  const mode = location.state?.mode || 'signup'
 
   const [otp, setOtp] = useState(['', '', '', '', '', ''])
   const [loading, setLoading] = useState(false)
@@ -70,26 +64,17 @@ export default function VerifyEmail() {
     }
     setLoading(true)
     try {
-      if (mode === 'login') {
-        const res = await verifyLoginOtp(challengeToken, code)
-        toast.success('Welcome back! 🚀')
-        const userRoles = (Array.isArray(res?.user?.roles) && res?.user?.roles?.length > 0)
-          ? res.user.roles.map((r) => String(r).toLowerCase())
-          : [String(res?.user?.role || 'candidate').toLowerCase()]
-        navigate(getSmartRedirectPath(userRoles))
-      } else {
-        const verifyRes = await verifyEmail(email, code)
-        toast.success('Email verified! 🎉')
-        const userRoles = [
-          ...(Array.isArray(verifyRes?.user?.roles) ? verifyRes.user.roles : []),
-          verifyRes?.user?.role,
-        ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
+      const verifyRes = await verifyEmail(email, code)
+      toast.success('Email verified! 🎉')
+      const userRoles = [
+        ...(Array.isArray(verifyRes?.user?.roles) ? verifyRes.user.roles : []),
+        verifyRes?.user?.role,
+      ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
 
-        const isEmployer = userRoles.some((r) =>
-          ['executive', 'exec', 'recruiter', 'admin'].includes(r)
-        )
-        navigate(isEmployer ? '/recruiter/company' : '/profile')
-      }
+      const isEmployer = userRoles.some((r) =>
+        ['executive', 'exec', 'recruiter', 'platform_admin'].includes(r)
+      )
+      navigate(isEmployer ? '/recruiter/company' : '/profile')
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Invalid code')
     } finally {
@@ -101,7 +86,7 @@ export default function VerifyEmail() {
     if (cooldown > 0) return
     setResending(true)
     try {
-      await resendOtp(email, mode === 'login' ? 'login_verification' : 'signup_verification')
+      await resendOtp(email, 'signup_verification')
       toast.success('A new code has been sent')
       setCooldown(RESEND_COOLDOWN)
       setOtp(['', '', '', '', '', ''])
@@ -128,7 +113,7 @@ export default function VerifyEmail() {
         </div>
 
         <h1 className="mt-5 text-center font-display text-[24px] font-bold text-[#111827]">
-          {mode === 'login' ? 'Verify it\u2019s you' : 'Verify your email'}
+          Verify your email
         </h1>
         <p className="mt-1.5 text-center text-[14px] text-slate-500">
           We sent a 6-digit code to <span className="font-semibold text-slate-700">{email}</span>

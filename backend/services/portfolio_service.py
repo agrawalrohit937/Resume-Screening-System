@@ -485,21 +485,16 @@ def parse_resume_to_portfolio_data(file_bytes: bytes, filename: str = "resume.pd
     """
     extracted_text = ""
     try:
-        import pdfplumber
-        with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-            for page in pdf.pages:
-                text = page.extract_text()
-                if text:
-                    extracted_text += text + "\n"
+        import time
+        from services.document_parser_service import DocumentParserService
+        parsed_pdf = DocumentParserService()._extract_pdfplumber(file_bytes, time.perf_counter())
+        extracted_text = (parsed_pdf or {}).get("raw_text", "")
     except Exception as e:
-        logger.warning("PDFPlumber extraction fallback", error=str(e))
+        logger.warning("DocumentParserService extraction fallback", error=str(e))
         try:
             import pypdf
             reader = pypdf.PdfReader(io.BytesIO(file_bytes))
-            for page in reader.pages:
-                t = page.extract_text()
-                if t:
-                    extracted_text += t + "\n"
+            extracted_text = "\n".join(p.extract_text() or "" for p in reader.pages)
         except Exception as e2:
             logger.error("All PDF extractors failed", error=str(e2))
 

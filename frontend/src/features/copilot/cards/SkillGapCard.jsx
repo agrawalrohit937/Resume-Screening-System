@@ -57,7 +57,7 @@ export default function SkillGapCard({ data }) {
       </div>
 
       <button
-        onClick={() => navigate('/upload')}
+        onClick={() => navigate('/results')}
         className="w-full py-1.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition-all border border-slate-200 cursor-pointer"
       >
         <span>Update Resume Skills</span>

@@ -38,7 +38,6 @@ class User(Base):
     hashed_password = Column(String(255), nullable=True)
     full_name = Column(String(255), nullable=False)
     role = Column(String(50), nullable=False, default="candidate", index=True)
-    roles = Column(JSONB, default=lambda: ["candidate"])
     status = Column(String(50), nullable=False, default="active", index=True)
     tenant_id = Column(String(64), nullable=True, index=True)
     is_invited_staff = Column(Boolean, default=False)
@@ -62,10 +61,8 @@ class User(Base):
     gmail_token_expiry = Column(DateTime(timezone=True), nullable=True)
 
     # Multi-provider Auth
-    auth_method = Column(String(50), nullable=True)
     provider = Column(String(50), default="email")
     email_verified = Column(Boolean, default=False)
-    google_picture = Column(Text, nullable=True)
     auth_methods = Column(JSONB, default=list)
     last_login_method = Column(String(50), nullable=True)
     linked_accounts = Column(JSONB, default=dict)
@@ -82,9 +79,6 @@ class User(Base):
     is_portfolio_published = Column(Boolean, default=False)
     profile_resume_url = Column(Text, nullable=True)
     profile_resume_name = Column(String(255), nullable=True)
-
-    # Security
-    trusted_devices = Column(JSONB, default=list)
 
     # Job Alerts
     job_alerts_enabled = Column(Boolean, default=True)

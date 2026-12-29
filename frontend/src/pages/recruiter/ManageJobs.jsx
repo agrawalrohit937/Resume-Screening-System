@@ -191,7 +191,6 @@ Requirements & Qualifications:
     setLoading(!hasCachedJobs.current && jobs.length === 0)
     try {
       const response = await getMyPostedJobs()
-      console.log("Fetched jobs state:", response)
       const payload = response?.data && typeof response.data === 'object' ? response.data : response
       const rawList = Array.isArray(response)
         ? response

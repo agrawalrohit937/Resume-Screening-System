@@ -94,8 +94,7 @@ async def create_session(
     svc: LiveInterviewService = Depends(get_svc),
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
-    user_roles = {r.value if hasattr(r, "value") else str(r).lower() for r in (user.roles or [user.role])}
-    is_admin = "platform_admin" in user_roles or "admin" in user_roles
+    is_admin = user.role == UserRole.PLATFORM_ADMIN
     user_plan = (getattr(user, "plan", None) or "free").strip().lower()
     is_premium = is_admin or (user_plan == "premium" and bool(getattr(user, "subscription_active", False)))
 

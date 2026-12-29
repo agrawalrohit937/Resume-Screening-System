@@ -32,7 +32,6 @@ export function resolveAvatarUrl(user, width = 100) {
       getValidUrl(user.linked_accounts.linkedin?.picture) ||
       getValidUrl(user.linked_accounts.github?.picture)
     )) ||
-    getValidUrl(user.google_picture) ||
     null
   )
 }

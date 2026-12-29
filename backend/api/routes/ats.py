@@ -11,7 +11,7 @@ from typing import Optional, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from api.deps import (
     get_current_user, get_resume_repo, get_result_repo,
-    get_user_repo, PaginationParams, get_db
+    get_user_repo, get_db
 )
 from schemas.ats_schema import (
     ATSResultModel, ATSMatchRequest, ATSMatchResponse,
@@ -597,27 +597,6 @@ async def get_latest_ats_result(
     }
 
 
-# ─── GET /history ─────────────────────────────────────────────────────────
-@router.get("/history")
-async def get_ats_history(
-    pagination: PaginationParams = Depends(),
-    min_score: Optional[float] = None,
-    current_user: UserModel = Depends(get_current_user),
-    result_repo: ResultRepository = Depends(get_result_repo),
-):
-    """Get ATS check history for the current user."""
-    results, total = await result_repo.get_results_by_user(
-        str(current_user.id),
-        skip=pagination.skip,
-        limit=pagination.page_size,
-        min_score=min_score,
-    )
-    return {
-        "items": [_result_summary(r) for r in results],
-        **pagination.to_response_meta(total),
-    }
-
-
 # ─── POST /match/batch & POST /batch (Async Background Job) ──────────────────
 from pydantic import BaseModel, Field
 from typing import List
@@ -632,7 +611,6 @@ class BatchMatchJobPayload(BaseModel):
     mode: str = Field(default="recruiter", pattern="^(candidate|recruiter)$")
 
 @router.post("/match/batch", status_code=status.HTTP_202_ACCEPTED)
-@router.post("/batch", status_code=status.HTTP_202_ACCEPTED)
 async def queue_batch_match(
     payload: BatchMatchJobPayload,
     current_user: UserModel = Depends(get_current_user),
@@ -663,9 +641,8 @@ async def queue_batch_match(
     }
 
 
-# ─── GET /tasks/{task_id} & GET /jobs/{task_id} (Live Polling) ───────────────
+# ─── GET /tasks/{task_id} (Live Polling) ─────────────────────────────────────
 @router.get("/tasks/{task_id}")
-@router.get("/jobs/{task_id}")
 async def get_task_status(
     task_id: str,
     current_user: UserModel = Depends(get_current_user),
@@ -736,16 +713,3 @@ def _build_ats_response(result_id: str, resume_id: str, job_title: str, data: di
         active_weights=data.get("active_weights") or {},
         extracted_data=data.get("extracted_data"),
     )
-
-
-def _result_summary(result: ATSResultModel) -> dict:
-    """Helper for the history endpoint"""
-    return {
-        "result_id": str(result.id),
-        "resume_id": result.resume_id,
-        "final_score": result.final_score,
-        "recommendation": result.recommendation,
-        "created_at": result.created_at,
-        "strict_ats_score": getattr(result, "strict_ats_score", None),
-        "is_knockout": getattr(result, "is_knockout", None),
-    }

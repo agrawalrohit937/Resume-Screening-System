@@ -20,8 +20,7 @@ from services.tasks.workers import execute_resume_upload_pipeline
 from schemas.task_job_schema import JobType
 
 from api.deps import (
-    get_current_user, get_resume_repo, get_parser_service, get_user_repo,
-    PaginationParams
+    get_current_user, get_resume_repo, get_parser_service, get_user_repo
 )
 from core.config import settings
 from schemas.resume_schema import (
@@ -237,21 +236,20 @@ async def upload_resume_endpoint(
 @router.get("", response_model=ResumeListResponse)
 @router.get("/", response_model=ResumeListResponse)
 async def list_resumes(
-    pagination: PaginationParams = Depends(),
     status_filter: ResumeStatus = Query(default=None, alias="status"),
     current_user: UserModel = Depends(get_current_user),
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
-    """List all resumes for the authenticated user."""
-    resumes, total = await resume_repo.get_by_user(
+    """Return the authenticated user's latest primary resume."""
+    resumes, _ = await resume_repo.get_by_user(
         str(current_user.id),
-        skip=pagination.skip,
-        limit=pagination.page_size,
+        skip=0,
+        limit=1,
         status=status_filter,
     )
     return ResumeListResponse(
         resumes=[_resume_to_response(r) for r in resumes],
-        total=total,
+        total=len(resumes),
     )
 
 

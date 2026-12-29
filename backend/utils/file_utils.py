@@ -122,10 +122,6 @@ async def delete_file(path: str) -> None:
         logger.error("Failed to delete file", path=path, error=str(e))
 
 
-def get_file_extension(filename: str) -> str:
-    return Path(filename).suffix.lower().lstrip(".")
-
-
 def sanitize_filename(filename: str) -> str:
     """Remove dangerous characters and directory traversal from filename."""
     import re

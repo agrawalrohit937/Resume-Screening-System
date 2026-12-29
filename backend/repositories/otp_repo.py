@@ -18,7 +18,6 @@ def _to_model(raw: str) -> OTPModel:
     data = json.loads(raw)
     data["created_at"] = datetime.fromisoformat(data["created_at"])
     data["expires_at"] = datetime.fromisoformat(data["expires_at"])
-    data["id"] = data["id"]
     return OTPModel(**data)
 
 

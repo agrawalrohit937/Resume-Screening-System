@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext'
 import AvatarRing from './AvatarRing'
 import NotificationBell from './NotificationBell'
 import { resolveAvatarUrl, getInitials } from '../utils/avatarUtils'
+import { getNormalizedRoles, isEmployerViewActive } from '../utils/roleUtils'
 import ProfilePlanDropdown from './ProfilePlanDropdown'
 import Crown, { getCrownVariant } from './common/Crown'
 import { getGamificationProfile } from '../services/interviewApi'
@@ -99,25 +100,7 @@ const Navbar = memo(function Navbar({ onMenuToggle, sidebarCollapsed }) {
   const searchInputRef = useRef(null)
   const mobileSearchInputRef = useRef(null)
 
-  const userRoles = useMemo(() => {
-    const arr = Array.isArray(user?.roles) ? user.roles : []
-    const single = user?.role ? [user.role] : []
-    return [...arr, ...single].map((r) => String(r).toLowerCase().trim())
-  }, [user])
-
-  const isStaffOrEmployer = useMemo(() => {
-    if (userRoles.includes('admin') || userRoles.includes('platform_admin')) return true
-    const staffRoles = ['recruiter', 'interviewer', 'executive', 'exec', 'admin', 'platform_admin', 'employer']
-    const hasStaffRole = userRoles.some((r) => staffRoles.includes(r))
-    const savedContext = typeof window !== 'undefined'
-      ? (localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context'))
-      : null
-    const hasCandidateRole = userRoles.includes('candidate') || userRoles.length === 0
-    if (savedContext === 'candidate' && hasCandidateRole) {
-      return false
-    }
-    return savedContext === 'employer' || (!savedContext && hasStaffRole) || (hasStaffRole && !hasCandidateRole)
-  }, [userRoles])
+  const isStaffOrEmployer = useMemo(() => isEmployerViewActive(user), [user])
 
   const isRecruiter = isStaffOrEmployer
   const activeSearchRoutes = isStaffOrEmployer ? RECRUITER_SEARCH_ROUTES : SEARCH_ROUTES
@@ -366,10 +349,8 @@ const Navbar = memo(function Navbar({ onMenuToggle, sidebarCollapsed }) {
   const isPremium = crownVariant === 'gold'
   const isPro = crownVariant === 'silver'
 
-  const isExecutive = userRoles.includes('executive') || userRoles.includes('exec')
-  const isInterviewer = userRoles.includes('interviewer')
-  const isRecruiterRole = isRecruiter || userRoles.includes('recruiter')
-  const isAdmin = userRoles.includes('admin') || userRoles.includes('platform_admin')
+  const { isExecutive, isInterviewer, isRecruiter: hasRecruiterRole, isAdmin } = getNormalizedRoles(user)
+  const isRecruiterRole = isRecruiter || hasRecruiterRole
 
   let roleLabel = 'Candidate'
   if (isAdmin) roleLabel = 'Admin'

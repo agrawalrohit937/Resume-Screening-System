@@ -284,11 +284,6 @@ class TestATS:
         )
         assert r.status_code == 422
 
-    async def test_history_empty(self, client, candidate_token):
-        r = await client.get(f"{API}/ats/history", headers=auth_headers(candidate_token))
-        assert r.status_code == 200
-        assert "items" in r.json()
-
     async def test_bulk_match_empty_ids(self, client, candidate_token):
         r = await client.post(
             f"{API}/ats/bulk-match",

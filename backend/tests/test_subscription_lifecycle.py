@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from fastapi import HTTPException
 
 from api.routes.payment import activate_user_subscription
-from api.deps import _check_and_apply_lazy_expiration, require_plan
+from api.deps import require_plan
 from scheduler.subscription_expiry import expire_overdue_subscriptions
 from schemas.user_schema import UserModel
 
@@ -126,65 +126,6 @@ async def test_activate_user_subscription_free_downgrade(mock_user_repo):
 
 
 @pytest.mark.asyncio
-async def test_lazy_expiration_past_end_date(mock_user_repo):
-    user_id = uuid.uuid4().hex
-    now = datetime.now(timezone.utc)
-    expired_end = now - timedelta(hours=2)
-
-    user = UserModel(
-        id=user_id,
-        email="expired@example.com",
-        full_name="Expired User",
-        plan="pro",
-        subscription_active=True,
-        subscription_status="active",
-        subscription_start_date=now - timedelta(days=31),
-        subscription_end_date=expired_end,
-    )
-
-    async def fake_update(uid, updates):
-        for k, v in updates.items():
-            setattr(user, k, v)
-        return user
-
-    mock_user_repo.update.side_effect = fake_update
-
-    evaluated_user = await _check_and_apply_lazy_expiration(user, mock_user_repo)
-
-    # Must be downgraded immediately
-    assert evaluated_user.plan == "free"
-    assert evaluated_user.subscription_active is False
-    assert evaluated_user.subscription_status == "expired"
-    assert evaluated_user.subscription_end_date is None
-    mock_user_repo.update.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_lazy_expiration_unexpired_remains_active(mock_user_repo):
-    user_id = uuid.uuid4().hex
-    now = datetime.now(timezone.utc)
-    future_end = now + timedelta(days=10)
-
-    user = UserModel(
-        id=user_id,
-        email="active@example.com",
-        full_name="Active User",
-        plan="pro",
-        subscription_active=True,
-        subscription_status="active",
-        subscription_start_date=now - timedelta(days=20),
-        subscription_end_date=future_end,
-    )
-
-    evaluated_user = await _check_and_apply_lazy_expiration(user, mock_user_repo)
-
-    assert evaluated_user.plan == "pro"
-    assert evaluated_user.subscription_active is True
-    assert evaluated_user.subscription_status == "active"
-    mock_user_repo.update.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_require_plan_guard():
     pro_guard = require_plan("pro")
     premium_guard = require_plan("premium")
@@ -196,7 +137,7 @@ async def test_require_plan_guard():
         full_name="Pro User",
         plan="pro",
         subscription_active=True,
-        roles=["candidate"]
+        role="candidate"
     )
     result = await pro_guard(current_user=pro_user)
     assert result == pro_user
@@ -214,7 +155,7 @@ async def test_require_plan_guard():
         full_name="Free User",
         plan="free",
         subscription_active=False,
-        roles=["candidate"]
+        role="candidate"
     )
     with pytest.raises(HTTPException) as exc_info:
         await pro_guard(current_user=free_user)
@@ -227,7 +168,7 @@ async def test_require_plan_guard():
         full_name="Expired User",
         plan="pro",
         subscription_active=False,
-        roles=["candidate"]
+        role="candidate"
     )
     with pytest.raises(HTTPException) as exc_info:
         await pro_guard(current_user=expired_pro)
@@ -240,7 +181,7 @@ async def test_require_plan_guard():
         full_name="Admin User",
         plan="free",
         subscription_active=False,
-        roles=["platform_admin"]
+        role="platform_admin"
     )
     admin_result = await premium_guard(current_user=admin_user)
     assert admin_result == admin_user
@@ -248,30 +189,42 @@ async def test_require_plan_guard():
 
 @pytest.mark.asyncio
 async def test_expire_overdue_subscriptions_sweep():
-    """Verify PostgreSQL-based subscription sweep downgrades expired users to Free."""
+    """Verify PostgreSQL-based subscription sweep downgrades expired subscriptions to Free."""
     from unittest.mock import patch
-    from models.tables import User as UserT
-    from tests.conftest import MockAsyncSession
+    from models.tables import Subscription
 
     now = datetime.now(timezone.utc)
-    expired_user = UserT(
-        id="user_exp_1",
-        email="exp@example.com",
+    expired_sub = Subscription(
+        id="sub_exp_1",
+        user_id="user_exp_1",
         plan="pro",
-        subscription_active=True,
-        subscription_end_date=now - timedelta(days=2),
+        is_active=True,
+        end_date=now - timedelta(days=2),
     )
-    legacy_user = UserT(
-        id="user_legacy_2",
-        email="legacy@example.com",
+    legacy_sub = Subscription(
+        id="sub_legacy_2",
+        user_id="user_legacy_2",
         plan="pro",
-        subscription_active=True,
-        subscription_end_date=None,
-        plan_updated_at=now - timedelta(days=45),
+        is_active=True,
+        end_date=None,
+        updated_at=now - timedelta(days=45),
     )
 
-    mock_session = MockAsyncSession([expired_user, legacy_user])
-    with patch("scheduler.subscription_expiry.get_pg_session_factory", return_value=lambda: mock_session):
+    class _FakeResult:
+        def all(self):
+            return [(expired_sub, "exp@example.com"), (legacy_sub, "legacy@example.com")]
+
+    class _FakeSession:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def execute(self, stmt, *args, **kwargs):
+            return _FakeResult()
+        async def commit(self):
+            return None
+
+    with patch("scheduler.subscription_expiry.get_pg_session_factory", return_value=lambda: _FakeSession()):
         res = await expire_overdue_subscriptions()
 
     assert res["expired_count"] == 2

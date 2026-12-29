@@ -37,7 +37,3 @@ export const getLeaderboard = (limit = 50) => {
 
 export const getBadgeCatalog = () =>
   api.get('/interview/ai/badges/catalog')
-
-// ── Resume Fetch ─────────────────────────────────────────────
-export const getResumes = () =>
-  api.get('/resume')

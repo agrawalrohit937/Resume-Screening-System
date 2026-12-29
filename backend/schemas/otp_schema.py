@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 class OTPPurpose(str, Enum):
     SIGNUP_VERIFICATION = "signup_verification"
-    LOGIN_VERIFICATION = "login_verification"
     PASSWORD_RESET = "password_reset"
 
 
@@ -35,7 +34,7 @@ class VerifyEmailRequest(BaseModel):
 
 class ResendOtpRequest(BaseModel):
     email: EmailStr
-    purpose: str = "signup_verification"  # "signup_verification" | "login_verification" | "password_reset"
+    purpose: str = "signup_verification"  # "signup_verification" | "password_reset"
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -51,17 +50,6 @@ class ResetPasswordRequest(BaseModel):
     email: EmailStr
     reset_token: str
     new_password: str = Field(min_length=8, max_length=128)
-
-
-class VerifyLoginOtpRequest(BaseModel):
-    challenge_token: str
-    otp: str = Field(min_length=4, max_length=8)
-
-
-class LoginChallengeResponse(BaseModel):
-    requires_otp: bool = True
-    challenge_token: str
-    message: str = "A verification code has been sent to your email."
 
 
 class OtpMessageResponse(BaseModel):

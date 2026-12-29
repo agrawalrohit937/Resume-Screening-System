@@ -309,30 +309,11 @@ async def accept_team_invite(
     existing_user = await user_repo.get_by_email(email)
 
     if existing_user:
-        # Gracefully adopt employer roles within the new tenant while preserving existing roles
-        raw_current_roles = existing_user.roles or [existing_user.role]
-        current_roles = [r.value if hasattr(r, "value") else str(r).lower() for r in raw_current_roles]
+        # Promote user's single role to the invited enterprise role (recruiter/interviewer automatically keep candidate access)
         assigned_role_val = assigned_role_enum.value.lower()
-
-        # Strict requirement: ensure base 'candidate' role is strictly retained, never removed
-        if "candidate" not in current_roles:
-            current_roles.insert(0, "candidate")
-
-        # Append newly assigned employer role if not already present
-        if assigned_role_val not in current_roles:
-            current_roles.append(assigned_role_val)
-
-        merged_roles = list(dict.fromkeys(current_roles))
-
-        # Preserve legacy base singular role (e.g. 'candidate') without overwriting it with employer role
-        legacy_role = "candidate" if "candidate" in merged_roles else (
-            existing_user.role.value if hasattr(existing_user.role, "value") else str(existing_user.role).lower()
-        )
-
         updates: Dict[str, Any] = {
             "tenant_id": tenant_id,
-            "roles": merged_roles,
-            "role": legacy_role,
+            "role": assigned_role_val,
             "status": UserStatus.ACTIVE.value,
             "email_verified": True,
             "is_invited_staff": True,
@@ -398,7 +379,6 @@ async def accept_team_invite(
                     "last_login": datetime.now(timezone.utc),
                 }
             },
-            "auth_method": "password",
             "total_resumes": 0,
             "total_ats_checks": 0,
         }
@@ -455,7 +435,7 @@ async def list_team_members(
             "email": u.email,
             "full_name": u.full_name,
             "role": str(u.role or "").replace("UserRole.", "").lower().strip(),
-            "roles": [str(r).replace("UserRole.", "").lower().strip() for r in (u.roles if isinstance(u.roles, list) else [u.role]) if r],
+            "roles": [str(u.role or "").replace("UserRole.", "").lower().strip()] if u.role else [],
             "tenant_id": u.tenant_id,
             "status": u.status.value if hasattr(u.status, "value") else str(u.status or "active").replace("UserStatus.", "").lower().strip(),
             "created_at": u.created_at,
@@ -463,7 +443,7 @@ async def list_team_members(
             "profile_picture": u.profile_picture,
         }
         for u in users_list_models
-        if getattr(u, "status", None) != "deleted" and _is_enterprise_staff(u.role, u.roles)
+        if getattr(u, "status", None) != "deleted" and _is_enterprise_staff(u.role, [u.role])
     ]
     raw_invites = await invite_repo.list_by_tenant(tenant_id, status="pending")
 
@@ -573,12 +553,11 @@ async def remove_team_member(
             detail="Team member does not belong to your organization.",
         )
 
-    # Disconnect user from organization and revert roles to default candidate
+    # Disconnect user from organization and revert role to default candidate
     updates = {
         "tenant_id": None,
         "company_name": None,
         "is_invited_staff": False,
-        "roles": ["candidate"],
         "role": "candidate",
         "updated_at": datetime.now(timezone.utc),
     }

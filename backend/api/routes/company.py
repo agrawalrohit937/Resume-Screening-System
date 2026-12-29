@@ -31,21 +31,12 @@ ENTERPRISE_VIEW_ROLES = {
 MANAGE_ROLES = {
     UserRole.PLATFORM_ADMIN,
     UserRole.EXECUTIVE,
-    "executive",
-    "exec",
-    "admin",
-    "platform_admin",
 }
 
 
 def _is_exec_or_admin(user: UserModel) -> bool:
     """Checks if the user possesses company executive privileges."""
-    user_role = str(getattr(user, "role", "") or "").lower().strip()
-    if user_role in {"executive", "exec", "platform_admin", "admin"}:
-        return True
-    if hasattr(user, "has_role") and user.has_role(*MANAGE_ROLES):
-        return True
-    return False
+    return user.has_role(*MANAGE_ROLES)
 
 
 @router.get("")

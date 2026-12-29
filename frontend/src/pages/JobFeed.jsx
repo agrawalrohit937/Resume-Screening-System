@@ -51,6 +51,8 @@ export default function JobFeed() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [total, setTotal] = useState(0)
+  const [nextCursor, setNextCursor] = useState(null)
+  const [hasMore, setHasMore] = useState(false)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedMode, setSelectedMode] = useState('all')
@@ -155,6 +157,8 @@ export default function JobFeed() {
         const fetchedJobs = (res?.data?.jobs || []).map(normalizeJob)
         setJobs(fetchedJobs)
         setTotal(res?.data?.total ?? fetchedJobs.length)
+        setNextCursor(res?.data?.next_cursor || null)
+        setHasMore(Boolean(res?.data?.has_more))
         syncServerApplied(fetchedJobs)
       } catch {
         if (isCancelled) return
@@ -181,15 +185,20 @@ export default function JobFeed() {
   }, [searchQuery, selectedMode, selectedExp])
 
   const handleLoadMore = async () => {
-    if (loadingMore || jobs.length >= total) return
+    if (loadingMore || (!hasMore && jobs.length >= total)) return
     setLoadingMore(true)
     try {
-      const res = await getJobs(buildFilterParams({ skip: jobs.length, limit: 20 }))
+      const params = nextCursor
+        ? buildFilterParams({ cursor: nextCursor, limit: 20 })
+        : buildFilterParams({ skip: jobs.length, limit: 20 })
+      const res = await getJobs(params)
       const fetchedJobs = (res?.data?.jobs || []).map(normalizeJob)
       setJobs((prev) => {
         const existingIds = new Set(prev.map((j) => j.id))
         return [...prev, ...fetchedJobs.filter((j) => !existingIds.has(j.id))]
       })
+      setNextCursor(res?.data?.next_cursor || null)
+      setHasMore(Boolean(res?.data?.has_more))
       syncServerApplied(fetchedJobs)
     } catch {
       toast.error('Unable to load more jobs.')
@@ -426,7 +435,7 @@ export default function JobFeed() {
                   />
                 ))}
 
-                {jobs.length < total && (
+                {(hasMore || jobs.length < total) && (
                   <div className="pt-2 pb-6 flex justify-center">
                     <button
                       type="button"

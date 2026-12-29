@@ -109,7 +109,7 @@ async def test_team_invite_and_accept_workflow():
 
     assert new_user.tenant_id == "tenant_acme"
     assert new_user.role == UserRole.INTERVIEWER
-    assert new_user.roles == [UserRole.INTERVIEWER]
+    assert new_user.roles == [UserRole.INTERVIEWER, UserRole.CANDIDATE]
     assert new_user.status == UserStatus.ACTIVE
 
 
@@ -222,10 +222,10 @@ async def test_existing_candidate_accept_invite_preserves_password_and_merges_ro
     assert "hashed_password" not in updated_fields
     assert candidate_user.hashed_password == ORIGINAL_HASH
 
-    # 2. Roles must contain both existing candidate and new recruiter role, preserving base candidate role
-    assert "candidate" in updated_fields["roles"]
-    assert "recruiter" in updated_fields["roles"]
-    assert updated_fields["role"] == "candidate"
+    # 2. Single role promoted to recruiter (computed roles automatically include candidate)
+    assert updated_fields["role"] == "recruiter"
+    assert candidate_user.has_role(UserRole.RECRUITER) is True
+    assert candidate_user.has_role(UserRole.CANDIDATE) is True
 
     # 3. Tenant ID must be updated to new company tenant
     assert updated_fields["tenant_id"] == "tenant_acme_inc"
@@ -299,13 +299,11 @@ async def test_candidate_accepts_interviewer_invite_appends_role_and_preserves_c
         user_repo=mock_user_repo,
     )
 
-    # Base candidate role preserved
-    assert updated_fields["role"] == "candidate"
-    # Roles array has strictly appended interviewer without removing candidate
-    assert updated_fields["roles"] == ["candidate", "interviewer"]
+    # Promoted to interviewer while UserModel automatically preserves switchable candidate access
+    assert updated_fields["role"] == "interviewer"
     # UserModel RBAC recognizes both roles
-    assert interviewer_user.has_role("interviewer") is True
-    assert interviewer_user.has_role("candidate") is True
+    assert interviewer_user.has_role(UserRole.INTERVIEWER) is True
+    assert interviewer_user.has_role(UserRole.CANDIDATE) is True
     assert interviewer_user.tenant_id == "tenant_innovate_labs"
     assert response.status_code == 200
     mock_invite_repo.update_status.assert_called_once()
@@ -356,7 +354,6 @@ async def test_remove_team_member_success_with_usermodel():
         assert res["user_id"] == "member_456"
         assert "Staff Member successfully removed" in res["message"]
         assert updated_fields["tenant_id"] is None
-        assert updated_fields["roles"] == ["candidate"]
         assert updated_fields["role"] == "candidate"
         assert updated_fields["is_invited_staff"] is False
         assert updated_fields["plan"] == "free"

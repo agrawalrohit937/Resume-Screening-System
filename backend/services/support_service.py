@@ -92,13 +92,7 @@ class SupportService:
 
     @staticmethod
     def _is_admin(user: UserModel) -> bool:
-        roles = getattr(user, "roles", None) or [getattr(user, "role", None)]
-        return any(
-            (role.value if hasattr(role, "value") else str(role)).lower()
-            in ("admin", "platform_admin")
-            for role in roles
-            if role
-        )
+        return user.role == UserRole.PLATFORM_ADMIN
 
     def _get_response_time(self, plan: str) -> str:
         return RESPONSE_TIMES.get(plan.lower(), RESPONSE_TIMES["free"])

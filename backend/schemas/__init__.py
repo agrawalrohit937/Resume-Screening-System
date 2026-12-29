@@ -8,8 +8,6 @@ from schemas.user_schema import (
     ENTERPRISE_ROLES,
     UserStatus,
     AuthProvider,
-    TrustedDevice,
-    LinkedAccountProvider,
     UserModel,
     SignupRequest,
     LoginRequest,
@@ -20,7 +18,6 @@ from schemas.user_schema import (
     SetPrimaryResumeRequest,
     TokenResponse,
     MessageResponse,
-    PaginatedResponse,
 )
 
 from schemas.job_schema import (
@@ -127,8 +124,6 @@ from schemas.otp_schema import (
     ForgotPasswordRequest,
     VerifyResetOtpRequest,
     ResetPasswordRequest,
-    VerifyLoginOtpRequest,
-    LoginChallengeResponse,
     OtpMessageResponse,
 )
 

@@ -1,6 +1,6 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Sparkles, ArrowRight, Briefcase } from 'lucide-react'
+import { Sparkles, ArrowRight } from 'lucide-react'
 
 export default function RecommendedJobs() {
   const navigate = useNavigate()

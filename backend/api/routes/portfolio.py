@@ -79,7 +79,7 @@ async def parse_resume_for_portfolio(
                 detail="Resume PDF must be smaller than 10 MB.",
             )
         
-        # 1. Extract raw text with Azure Document Intelligence + guardrail fallback
+        # 1. Extract raw text with DocumentParserService (pdfplumber)
         raw_text = ""
         try:
             parsed_doc = await document_parser.parse_document(content, "pdf")

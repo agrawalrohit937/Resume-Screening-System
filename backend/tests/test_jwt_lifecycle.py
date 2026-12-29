@@ -83,7 +83,6 @@ async def test_refresh_token_rotation_and_reuse_detection(monkeypatch):
     user_row = User(
         id="user_abc",
         role="recruiter",
-        roles=["recruiter"],
         email="test.recruiter@example.com",
         tenant_id="tenant_1",
     )

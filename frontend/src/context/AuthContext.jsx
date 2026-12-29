@@ -11,7 +11,6 @@ export function clearAllUserStorage() {
     localStorage.removeItem("tenant_id")
     localStorage.removeItem("careershala_view_context")
     localStorage.removeItem("careerpilot_view_context")
-    localStorage.removeItem("admin_view_mode")
     localStorage.removeItem("careershala_user")
 
     // 2. User & Recruiter Preferences / Caches
@@ -190,7 +189,6 @@ export function AuthProvider({ children }) {
       ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
       if (userRoles.includes('admin') || userRoles.includes('platform_admin')) {
         try {
-          localStorage.setItem("admin_view_mode", "admin")
           localStorage.setItem("careershala_view_context", "employer")
         } catch (_) {}
       }
@@ -206,27 +204,11 @@ export function AuthProvider({ children }) {
     setUser(data.user)
   }
 
-  // 🔐 LOGIN — NOTE: may now return { requires_otp: true, challenge_token } instead of tokens
-  // if this is a new/untrusted device (FEATURE 4 — Secure Login). Callers must check
-  // `result.requires_otp` and, if true, route to /verify-login-otp with the challenge_token.
+  // 🔐 LOGIN
   const login = async (email, password, role = 'candidate') => {
     localStorage.removeItem("tenant_id")
     delete api.defaults.headers.common["x-tenant-id"]
     const { data } = await api.post('/auth/login', { email, password, role })
-
-    if (data.requires_otp) {
-      return data // { requires_otp: true, challenge_token, message }
-    }
-
-    _persistSession(data)
-    return data
-  }
-
-  const verifyLoginOtp = async (challengeToken, otp) => {
-    const { data } = await api.post('/auth/verify-login-otp', {
-      challenge_token: challengeToken,
-      otp,
-    })
     _persistSession(data)
     return data
   }
@@ -383,7 +365,7 @@ export function AuthProvider({ children }) {
       isAdmin, isExec, isPlatformAdmin, isExecutive,
       hasRole,
       login, signup, logout, googleLogin, linkedinLoginSuccess,
-      verifyLoginOtp, verifyEmail, resendOtp,
+      verifyEmail, resendOtp,
       forgotPassword, verifyResetOtp, resetPassword, changePassword,
       updateProfile, uploadProfilePhoto, removeProfilePhoto, refreshUser,
       setSession: _persistSession,

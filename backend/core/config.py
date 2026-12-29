@@ -119,11 +119,6 @@ class Settings(BaseSettings):
     OTP_RESEND_COOLDOWN_SECONDS: int = 60
     OTP_MAX_PER_HOUR: int = 5
 
-    TRUSTED_DEVICE_COOKIE_NAME: str = "device_id"
-    TRUSTED_DEVICE_EXPIRE_DAYS: int = 30
-    REQUIRE_OTP_FOR_NEW_DEVICE: bool = False
-    LOGIN_CHALLENGE_EXPIRE_MINUTES: int = 10
-
     # ── 12. Certificates & Pagination ─────────────────────────────────────────
     DEFAULT_PAGE_SIZE: int = 20
     MAX_PAGE_SIZE: int = 100

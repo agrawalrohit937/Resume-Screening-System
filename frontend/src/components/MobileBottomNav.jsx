@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useCopilot } from '../features/copilot/CopilotProvider'
+import { getNormalizedRoles, getSavedViewContext } from '../utils/roleUtils'
 
 const DASHBOARD_ROUTES = new Set([
   '/dashboard',
@@ -33,34 +34,21 @@ function isItemActive(itemTo, currentPath) {
 }
 
 function resolveEffectiveRole(user, pathname) {
-  const userRolesArray = Array.isArray(user?.roles) ? user.roles : []
-  const userRoles = [
-    ...userRolesArray,
-    user?.role,
-  ].filter(Boolean).map((r) => String(r).toLowerCase().trim())
+  const {
+    isAdmin,
+    isExecutive,
+    isRecruiter: isRecruiterRole,
+    isInterviewer: isInterviewerRole,
+    hasEmployerRole,
+    hasCandidateRole,
+  } = getNormalizedRoles(user)
 
-  const isPlatformAdmin = userRoles.includes('platform_admin') || userRoles.includes('admin') || user?.role === 'admin'
-  const isExecutive = userRoles.includes('executive') || userRoles.includes('exec')
-  const isRecruiterRole = userRoles.includes('recruiter')
-  const isInterviewerRole = userRoles.includes('interviewer')
-  const isAdmin = isPlatformAdmin
-  const hasEmployerRole = isExecutive || isRecruiterRole || isInterviewerRole || isAdmin
-  const hasCandidateRole = userRolesArray.includes('candidate') || (!user?.roles && String(user?.role).toLowerCase().trim() === 'candidate')
-
-  // If Admin, check adminViewMode simulation
   if (isAdmin) {
-    const adminMode = typeof window !== 'undefined' ? (localStorage.getItem('admin_view_mode') || 'admin') : 'admin'
-    if (['candidate', 'recruiter', 'interviewer', 'exec', 'executive', 'admin'].includes(adminMode)) {
-      if (adminMode === 'exec') return 'executive'
-      return adminMode
-    }
     return 'admin'
   }
 
   // Employer vs Candidate context check
-  const savedContext = typeof window !== 'undefined'
-    ? (localStorage.getItem('careershala_view_context') || localStorage.getItem('careerpilot_view_context'))
-    : null
+  const savedContext = getSavedViewContext()
 
   const isEmployerRoute = pathname && (
     pathname.startsWith('/interviewer') ||
@@ -73,7 +61,6 @@ function resolveEffectiveRole(user, pathname) {
     pathname === '/dashboard' ||
     pathname === '/results' ||
     pathname === '/interview' ||
-    pathname === '/upload' ||
     pathname === '/gamification' ||
     pathname === '/applications'
   )

@@ -80,30 +80,6 @@ def verify_otp_hash(plain_otp: str, hashed_otp: str) -> bool:
     return secrets.compare_digest(expected, hashed_otp)
 
 
-def generate_device_id() -> str:
-    """Random opaque token stored in an httponly cookie to identify a trusted browser."""
-    return secrets.token_urlsafe(32)
-
-
-def hash_device_id(device_id: str) -> str:
-    """Fast, secure HMAC-SHA256 digest for 256-bit random high-entropy device tokens."""
-    secret = (settings.SECRET_KEY or "careershala_secret").encode("utf-8")
-    return hmac.new(secret, device_id.strip().encode("utf-8"), hashlib.sha256).hexdigest()
-
-
-def verify_device_id(plain_device_id: str, hashed_device_id: str) -> bool:
-    """Verifies device ID in constant time with backward-compatible fallback for legacy passlib hashes."""
-    if not hashed_device_id or not plain_device_id:
-        return False
-    if hashed_device_id.startswith(("$argon2", "$2b$", "$2a$", "$bcrypt")):
-        try:
-            return pwd_context.verify(plain_device_id, hashed_device_id)
-        except Exception:
-            return False
-    expected = hash_device_id(plain_device_id)
-    return secrets.compare_digest(expected, hashed_device_id)
-
-
 def generate_challenge_token(subject: str, purpose: str, expires_minutes: int = 10) -> str:
     """Short-lived token identifying a pending OTP challenge (login-otp / reset-password),
     so the frontend never has to pass raw email/id around and we don't issue real JWTs early."""
@@ -212,4 +188,4 @@ def create_invite_token(
     }
     if extra_claims:
         payload.update(extra_claims)
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
