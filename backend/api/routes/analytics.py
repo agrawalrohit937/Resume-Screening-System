@@ -16,7 +16,7 @@ from api.deps import (
     get_user_repo,
     get_analytics_repo,
 )
-from schemas.user_schema import UserModel
+from schemas.user_schema import UserModel, UserRole
 from repositories.analytics_repo import AnalyticsRepository
 from repositories.result_repo import ResultRepository
 from repositories.user_repo import UserRepository
@@ -150,8 +150,7 @@ async def get_enterprise_analytics(
 ):
     """Computes executive talent, headcount, hiring velocity, and anonymized diversity metrics."""
     tenant_id = getattr(current_user, "tenant_id", "default") or "default"
-    user_roles = getattr(current_user, "roles", [getattr(current_user, "role", "candidate")])
-    is_admin_or_exec = any(r in {"admin", "platform_admin", "executive", "exec"} for r in user_roles)
+    is_admin_or_exec = current_user.has_role(UserRole.EXECUTIVE)
 
     ent_data = await analytics_repo.get_enterprise_analytics_data(
         tenant_id=tenant_id,

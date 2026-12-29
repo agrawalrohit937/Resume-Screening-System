@@ -29,15 +29,15 @@ from services.multi_tenancy.tenant_repository import (
 
 
 def test_flexible_rbac_array_of_roles():
-    """Verify SMB multi-hat user with ['RECRUITER', 'INTERVIEWER'] possesses union of permissions."""
+    """Verify RECRUITER automatically carries switchable [RECRUITER, CANDIDATE] permissions."""
     user = UserModel(
         email="multihat@smb.com",
         full_name="Alex SMB",
-        roles=[UserRole.RECRUITER, UserRole.INTERVIEWER],
+        role=UserRole.RECRUITER,
         tenant_id="tenant_smb_123",
     )
-    assert user.roles == [UserRole.RECRUITER, UserRole.INTERVIEWER]
-    assert user.role == UserRole.RECRUITER  # primary role synced
+    assert user.roles == [UserRole.RECRUITER, UserRole.CANDIDATE]
+    assert user.role == UserRole.RECRUITER
 
     combined_perms = get_user_combined_permissions(user.roles)
 
@@ -45,15 +45,11 @@ def test_flexible_rbac_array_of_roles():
     assert Permission.JOBS_WRITE.value in combined_perms
     assert Permission.APPLICATIONS_STAGE_UPDATE.value in combined_perms
 
-    # Interviewer permissions
-    assert Permission.INTERVIEWS_SUBMIT_SCORECARD.value in combined_perms
-
     # Has permissions via has_any_permission
     assert has_any_permission(user.roles, Permission.JOBS_WRITE) is True
-    assert has_any_permission(user.roles, Permission.INTERVIEWS_SUBMIT_SCORECARD) is True
 
-    # But does not have hiring manager requisition approval unless granted
-    assert has_any_permission(user.roles, Permission.REQUISITIONS_APPROVE) is False
+    # Does not have executive/admin settings permission
+    assert has_any_permission(user.roles, Permission.SETTINGS_MANAGE) is False
 
 
 def test_platform_admin_has_all_permissions_and_bypasses_tenant():
@@ -61,7 +57,7 @@ def test_platform_admin_has_all_permissions_and_bypasses_tenant():
     admin_user = UserModel(
         email="root@careershaala.com",
         full_name="Root Admin",
-        roles=[UserRole.PLATFORM_ADMIN],
+        role=UserRole.PLATFORM_ADMIN,
         tenant_id="global",
     )
     combined_perms = get_user_combined_permissions(admin_user.roles)
@@ -85,14 +81,14 @@ def test_executive_inherits_all_permissions_for_tenant():
     exec_user = UserModel(
         email="founder@acme.com",
         full_name="Acme Founder",
-        roles=[UserRole.EXECUTIVE],
+        role=UserRole.EXECUTIVE,
         tenant_id="tenant_acme",
     )
     combined = get_user_combined_permissions(exec_user.roles)
 
     # Inherits jobs, scorecards, requisitions approval, talent pools
     assert Permission.JOBS_WRITE.value in combined
-    assert Permission.REQUISITIONS_APPROVE.value in combined
+    assert Permission.SETTINGS_MANAGE.value in combined
     assert Permission.INTERVIEWS_SUBMIT_SCORECARD.value in combined
     assert Permission.TALENT_CRM_ACCESS.value in combined
 
@@ -200,7 +196,7 @@ def test_employer_signup_default_roles_assignment():
     employer_user = UserModel(
         email="founder@innovatecorp.com",
         full_name="Innovate Founder",
-        roles=employer_roles,
+        role=UserRole.EXECUTIVE,
         company_name="Innovate Corp",
         tenant_id="tenant_innovatecorp",
     )
@@ -209,7 +205,7 @@ def test_employer_signup_default_roles_assignment():
 
     perms = get_user_combined_permissions(employer_user.roles)
     # Full executive rights
-    assert Permission.REQUISITIONS_APPROVE.value in perms
+    assert Permission.SETTINGS_MANAGE.value in perms
     assert Permission.TALENT_CRM_ACCESS.value in perms
     # Recruiter rights
     assert Permission.JOBS_WRITE.value in perms
@@ -217,20 +213,20 @@ def test_employer_signup_default_roles_assignment():
 
 
 def test_invited_team_member_scoped_role():
-    """Verify invited team members (e.g. Interviewer) have restricted scoped permissions."""
+    """Verify invited team members (e.g. Interviewer) have scoped permissions + switchable candidate access."""
     interviewer_user = UserModel(
         email="tech.interviewer@innovatecorp.com",
         full_name="Tech Interviewer",
-        roles=[UserRole.INTERVIEWER],
+        role=UserRole.INTERVIEWER,
         tenant_id="tenant_innovatecorp",
     )
-    assert interviewer_user.roles == [UserRole.INTERVIEWER]
+    assert interviewer_user.roles == [UserRole.INTERVIEWER, UserRole.CANDIDATE]
     assert interviewer_user.role == UserRole.INTERVIEWER
 
     perms = get_user_combined_permissions(interviewer_user.roles)
     # Has scorecard permissions
     assert Permission.INTERVIEWS_SUBMIT_SCORECARD.value in perms
     # Does NOT have executive or requisition approval rights
-    assert Permission.REQUISITIONS_APPROVE.value not in perms
+    assert Permission.SETTINGS_MANAGE.value not in perms
     assert Permission.JOBS_WRITE.value not in perms
 

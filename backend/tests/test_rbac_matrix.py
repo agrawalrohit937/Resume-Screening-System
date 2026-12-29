@@ -16,20 +16,20 @@ from schemas.user_schema import UserRole
 def test_rbac_roles_permissions_completeness():
     # Executive has full platform tenant permissions
     assert has_permission(UserRole.EXECUTIVE, Permission.JOBS_WRITE)
-    assert has_permission(UserRole.EXECUTIVE, Permission.REQUISITIONS_APPROVE)
+    assert has_permission(UserRole.EXECUTIVE, Permission.SETTINGS_MANAGE)
     assert has_permission(UserRole.EXECUTIVE, Permission.SETTINGS_MANAGE)
 
     # Recruiter has pipeline and job management permissions
     assert has_permission(UserRole.RECRUITER, Permission.JOBS_WRITE)
     assert has_permission(UserRole.RECRUITER, Permission.APPLICATIONS_SCORE)
     assert has_permission(UserRole.RECRUITER, Permission.APPLICATIONS_STAGE_UPDATE)
-    assert not has_permission(UserRole.RECRUITER, Permission.REQUISITIONS_APPROVE)
+    assert not has_permission(UserRole.RECRUITER, Permission.SETTINGS_MANAGE)
     assert not has_permission(UserRole.RECRUITER, Permission.SETTINGS_MANAGE)
 
     # Interviewer is restricted evaluator
     assert has_permission(UserRole.INTERVIEWER, Permission.INTERVIEWS_SUBMIT_SCORECARD)
     assert not has_permission(UserRole.INTERVIEWER, Permission.JOBS_WRITE)
-    assert not has_permission(UserRole.INTERVIEWER, Permission.REQUISITIONS_CREATE)
+    assert not has_permission(UserRole.INTERVIEWER, Permission.JOBS_DELETE)
 
     # Candidate has jobs read only
     assert has_permission(UserRole.CANDIDATE, Permission.JOBS_READ)

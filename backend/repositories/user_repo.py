@@ -19,14 +19,18 @@ from repositories.base_repo import BaseRepository
 logger = structlog.get_logger(__name__)
 
 
-def _user_to_pydantic(user_row: User) -> UserModel:
-    """Helper to convert SQLAlchemy User model instance to Pydantic UserModel."""
-    d = {c.name: getattr(user_row, c.name) for c in User.__table__.columns if getattr(user_row, c.name) is not None}
-    user_id = str(getattr(user_row, "id", None) or d.get("id"))
-    d["id"] = user_id
-    d["id"] = user_id
+def _enum_val(val: Any, default: str) -> str:
+    if not val:
+        return default
+    raw = val.value if hasattr(val, "value") else str(val)
+    return raw.split(".")[-1].lower().strip() or default
 
-    # Map normalized `subscriptions` relationship back onto response fields
+
+def _user_to_pydantic(user_row: User) -> UserModel:
+    """Convert SQLAlchemy User row (with optional joined Subscription) to UserModel."""
+    d = {c.name: getattr(user_row, c.name) for c in User.__table__.columns if getattr(user_row, c.name) is not None}
+    d["id"] = str(getattr(user_row, "id", None) or d.get("id"))
+
     sub = getattr(user_row, "subscription", None)
     if sub is not None:
         d["plan"] = sub.plan or "free"
@@ -35,29 +39,10 @@ def _user_to_pydantic(user_row: User) -> UserModel:
         d["subscription_start_date"] = sub.start_date
         d["subscription_end_date"] = sub.end_date
         d["plan_updated_at"] = sub.updated_at
-    else:
-        d.setdefault("plan", "free")
-        d.setdefault("subscription_active", False)
-        d.setdefault("subscription_status", "expired")
-    
-    # Normalize enum string values
-    if "status" in d and d["status"]:
-        d["status"] = str(d["status"]).replace("UserStatus.", "").lower().strip()
-    else:
-        d["status"] = "active"
 
-    if "provider" in d and d["provider"]:
-        d["provider"] = str(d["provider"]).replace("AuthProvider.", "").lower().strip()
-    else:
-        d["provider"] = "email"
-
-    if "role" in d and d["role"]:
-        d["role"] = str(d["role"]).replace("UserRole.", "").lower().strip()
-    else:
-        d["role"] = "candidate"
-
-    if "roles" in d and d["roles"] and isinstance(d["roles"], list):
-        d["roles"] = [str(r).replace("UserRole.", "").lower().strip() for r in d["roles"]]
+    d["status"] = _enum_val(d.get("status"), "active")
+    d["provider"] = _enum_val(d.get("provider"), "email")
+    d["role"] = _enum_val(d.get("role"), "candidate")
 
     return UserModel(**d)
 
@@ -69,24 +54,12 @@ class UserRepository(BaseRepository):
     # ─── Create ───────────────────────────────────────────────────────────────
     async def create(self, user_data: dict) -> UserModel:
         data = dict(user_data)
-        u_id = str(data.pop("id", None) or data.pop("id", None) or gen_uuid_str())
-        roles = data.get("roles") or ([data.get("role")] if data.get("role") else ["candidate"])
-        if not isinstance(roles, list):
-            roles = [str(roles)]
+        u_id = str(data.pop("id", None) or gen_uuid_str())
 
         now = datetime.now(timezone.utc)
-        role_val = data.get("role", "candidate")
-        role_str = role_val.value if hasattr(role_val, "value") else str(role_val).replace("UserRole.", "").lower().strip()
-        
-        status_val = data.get("status", "active")
-        status_str = status_val.value if hasattr(status_val, "value") else str(status_val).replace("UserStatus.", "").lower().strip()
-
-        provider_val = data.get("provider", "email")
-        provider_str = provider_val.value if hasattr(provider_val, "value") else str(provider_val).replace("AuthProvider.", "").lower().strip()
-
-        clean_roles = []
-        for r in roles:
-            clean_roles.append(r.value if hasattr(r, "value") else str(r).replace("UserRole.", "").lower().strip())
+        role_str = _enum_val(data.get("role"), "candidate")
+        status_str = _enum_val(data.get("status"), "active")
+        provider_str = _enum_val(data.get("provider"), "email")
 
         user_vals = {
             "id": u_id,
@@ -94,7 +67,6 @@ class UserRepository(BaseRepository):
             "hashed_password": data.get("hashed_password"),
             "full_name": data.get("full_name", "User"),
             "role": role_str,
-            "roles": clean_roles,
             "status": status_str,
             "tenant_id": data.get("tenant_id"),
             "is_invited_staff": bool(data.get("is_invited_staff", False)),
@@ -112,10 +84,8 @@ class UserRepository(BaseRepository):
             "gmail_access_token": data.get("gmail_access_token"),
             "gmail_refresh_token": data.get("gmail_refresh_token"),
             "gmail_token_expiry": data.get("gmail_token_expiry"),
-            "auth_method": data.get("auth_method"),
             "provider": provider_str,
             "email_verified": bool(data.get("email_verified", False)),
-            "google_picture": data.get("google_picture"),
             "auth_methods": data.get("auth_methods") or [],
             "last_login_method": data.get("last_login_method"),
             "linked_accounts": data.get("linked_accounts") or {},

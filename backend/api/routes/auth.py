@@ -21,7 +21,7 @@ from core.config import settings
 from core.security import decode_token, verify_password_async, hash_password_async
 from repositories.user_repo import UserRepository
 from schemas.user_schema import (
-    UserModel, UserStatus,
+    UserModel, UserRole, UserStatus,
     RefreshTokenRequest, TokenResponse, UserPublicResponse,
     MessageResponse, ChangePasswordRequest, UpdateProfileRequest,
 )
@@ -135,9 +135,8 @@ async def deactivate_account(
     user_repo: UserRepository = Depends(get_user_repo),
 ):
     """Deactivate (soft delete) current user's account and cascade tenant if owner."""
-    user_roles = [r.lower() for r in (getattr(current_user, "roles", []) or [getattr(current_user, "role", "")])]
-    is_owner = any(r in ("executive", "exec", "employer", "admin", "platform_admin") for r in user_roles)
-    tenant_id = getattr(current_user, "tenant_id", None)
+    is_owner = current_user.has_role(UserRole.EXECUTIVE)
+    tenant_id = current_user.tenant_id
 
     if is_owner and tenant_id and tenant_id != "default":
         from config.db import get_pg_session_factory
@@ -154,7 +153,7 @@ async def deactivate_account(
             res = await session.execute(stmt)
             other_users = res.scalars().all()
             has_other_exec = any(
-                any(r in ("executive", "exec", "admin", "platform_admin") for r in (u.roles or [u.role]))
+                u.role in (UserRole.EXECUTIVE.value, UserRole.PLATFORM_ADMIN.value)
                 for u in other_users
             )
             if not has_other_exec:

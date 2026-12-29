@@ -178,9 +178,16 @@ async def list_jobs(
 ):
     if not hasattr(job_repo, "list_jobs"):
         job_repo = get_job_repo()
-    docs, total, next_cursor, has_more = await job_repo.list_jobs(
-        search=search, work_mode=work_mode, location=location, min_years=min_years, skill=skill, cursor=cursor, skip=skip, limit=limit
+    cursor_val = cursor if isinstance(cursor, str) else None
+    repo_kwargs = {"cursor": cursor_val} if cursor_val else {}
+    raw_res = await job_repo.list_jobs(
+        search=search, work_mode=work_mode, location=location, min_years=min_years, skill=skill, skip=skip, limit=limit, **repo_kwargs
     )
+    if len(raw_res) == 4:
+        docs, total, next_cursor, has_more = raw_res
+    else:
+        docs, total = raw_res
+        next_cursor, has_more = None, False
     applied_job_ids = await job_repo.get_user_applied_job_ids(str(current_user.id)) if current_user else set()
     jobs = [_serialize_job_item(d, applied_ids=applied_job_ids, fallback_company="Leading Employer") for d in docs]
     return {"jobs": jobs, "total": total, "limit": limit, "skip": skip, "next_cursor": next_cursor, "has_more": has_more}

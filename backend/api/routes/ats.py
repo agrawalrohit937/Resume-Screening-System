@@ -611,7 +611,6 @@ class BatchMatchJobPayload(BaseModel):
     mode: str = Field(default="recruiter", pattern="^(candidate|recruiter)$")
 
 @router.post("/match/batch", status_code=status.HTTP_202_ACCEPTED)
-@router.post("/batch", status_code=status.HTTP_202_ACCEPTED)
 async def queue_batch_match(
     payload: BatchMatchJobPayload,
     current_user: UserModel = Depends(get_current_user),
@@ -642,9 +641,8 @@ async def queue_batch_match(
     }
 
 
-# ─── GET /tasks/{task_id} & GET /jobs/{task_id} (Live Polling) ───────────────
+# ─── GET /tasks/{task_id} (Live Polling) ─────────────────────────────────────
 @router.get("/tasks/{task_id}")
-@router.get("/jobs/{task_id}")
 async def get_task_status(
     task_id: str,
     current_user: UserModel = Depends(get_current_user),

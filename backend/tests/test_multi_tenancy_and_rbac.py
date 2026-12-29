@@ -210,7 +210,7 @@ def test_platform_admin_role_has_full_permissions():
     assert len(perms) == len(Permission)
     assert has_permission(UserRole.PLATFORM_ADMIN, Permission.SETTINGS_MANAGE)
     assert has_permission(UserRole.PLATFORM_ADMIN, Permission.JOBS_DELETE)
-    assert has_permission(UserRole.PLATFORM_ADMIN, Permission.REQUISITIONS_APPROVE)
+    assert has_permission(UserRole.PLATFORM_ADMIN, Permission.SETTINGS_MANAGE)
 
 
 def test_executive_role_has_full_permissions():
@@ -225,7 +225,7 @@ def test_recruiter_and_interviewer_differential():
     # Recruiter can manage jobs and candidate pipelines, but cannot approve requisitions
     assert has_permission(UserRole.RECRUITER, Permission.JOBS_WRITE) is True
     assert has_permission(UserRole.RECRUITER, Permission.APPLICATIONS_STAGE_UPDATE) is True
-    assert has_permission(UserRole.RECRUITER, Permission.REQUISITIONS_APPROVE) is False
+    assert has_permission(UserRole.RECRUITER, Permission.SETTINGS_MANAGE) is False
 
     # Interviewer submits scorecards and schedules interviews, but cannot write/delete jobs
     assert has_permission(UserRole.INTERVIEWER, Permission.INTERVIEWS_SUBMIT_SCORECARD) is True

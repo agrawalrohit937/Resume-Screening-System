@@ -33,7 +33,7 @@ ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
 
 def _user_id(current_user) -> str:
-    return str(getattr(current_user, "id", None) or current_user["id"])
+    return str(current_user["id"]) if isinstance(current_user, dict) else str(current_user.id or "")
 
 
 @router.post("/extract-from-screenshot", response_model=JobDetailsExtractionResponse)

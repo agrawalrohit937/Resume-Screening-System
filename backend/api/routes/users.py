@@ -17,7 +17,7 @@ from api.deps import get_current_user, get_user_repo, get_db
 from core.config import settings
 from scheduler.subscription_expiry import expire_overdue_subscriptions
 from schemas.user_schema import (
-    UserModel, UserPublicResponse, UpdateProfileRequest, SetPrimaryResumeRequest,
+    UserModel, UserRole, UserPublicResponse, UpdateProfileRequest, SetPrimaryResumeRequest,
 )
 from repositories.user_repo import UserRepository
 from services.cloudinary_service import delete_file, extract_public_id_from_url
@@ -27,26 +27,6 @@ from api.routes.auth_helpers import user_to_public as _user_to_public
 
 logger = structlog.get_logger(__name__)
 router = APIRouter()
-
-
-# ─── GET /users/me ─────────────────────────────────────────────────────────────
-@router.get("/me", response_model=UserPublicResponse)
-async def get_my_profile(current_user: UserModel = Depends(get_current_user)):
-    return _user_to_public(current_user)
-
-
-# ─── PUT /users/me ─────────────────────────────────────────────────────────────
-@router.put("/me", response_model=UserPublicResponse)
-async def update_my_profile(
-    payload: UpdateProfileRequest,
-    current_user: UserModel = Depends(get_current_user),
-    user_repo: UserRepository = Depends(get_user_repo),
-):
-    update_data = payload.model_dump(exclude_none=True)
-    if not update_data:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields to update.")
-    updated = await user_repo.update(str(current_user.id), update_data)
-    return _user_to_public(updated)
 
 
 # ─── POST /users/profile-photo ─────────────────────────────────────────────────
@@ -63,7 +43,7 @@ async def upload_profile_photo(
     """
     secure_url, public_id, _size = await validate_and_save_profile_image(file, str(current_user.id))
 
-    # Delete the old *custom* Cloudinary image only — never touch google_picture
+    # Delete the old custom Cloudinary image only
     old_public_id = getattr(current_user, "profile_picture_public_id", None)
     if old_public_id:
         await delete_profile_image(old_public_id)
@@ -191,9 +171,8 @@ async def delete_my_account(
             logger.warning("Failed to delete profile picture during account cascade", public_id=old_photo_id, error=str(e))
 
     # 5. Organization / Tenant Cascade Cleanup (if user is organization owner/executive)
-    user_roles = [r.lower() for r in (getattr(current_user, "roles", []) or [getattr(current_user, "role", "")])]
-    is_owner = any(r in ("executive", "exec", "employer", "admin", "platform_admin") for r in user_roles)
-    tenant_id = getattr(current_user, "tenant_id", None)
+    is_owner = current_user.has_role(UserRole.EXECUTIVE)
+    tenant_id = current_user.tenant_id
 
     if is_owner and tenant_id and tenant_id != "default":
         # Check if there are other active executives in this tenant
@@ -208,7 +187,7 @@ async def delete_my_account(
         )
         other_users = other_res.scalars().all()
         has_other_exec = any(
-            any(r in ("executive", "exec", "admin", "platform_admin") for r in (u.roles or [u.role]))
+            u.role in (UserRole.EXECUTIVE.value, UserRole.PLATFORM_ADMIN.value)
             for u in other_users
         )
         if not has_other_exec:

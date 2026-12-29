@@ -91,7 +91,6 @@ async def google_auth(
     # Build user_updates — auto-set profile_picture from provider if user hasn't uploaded custom pic
     user_updates = {}
     if profile_pic:
-        user_updates["google_picture"] = profile_pic          # DEPRECATED backward compat
         user_updates["profile_picture"] = profile_pic         # ✅ Auto-set as default profile picture
 
     user = await link_or_create_user(

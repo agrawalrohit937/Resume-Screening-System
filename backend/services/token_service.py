@@ -2,8 +2,8 @@
 Token Lifecycle & Revocation Service — CareerShala Enterprise Security.
 
 Provides:
-1. Revocation denylist verification (Indexed PostgreSQL + in-memory fast path)
-2. Refresh Token Family Rotation & Reuse Detection (detects compromised tokens and revokes family)
+1. JTI revocation denylist via Redis (auto-expires with token TTL)
+2. Refresh Token Family Rotation & Reuse Detection via PostgreSQL
 3. Session termination on logout, password change, and privilege escalation
 """
 
@@ -28,11 +28,8 @@ from models import RefreshToken, User, gen_uuid_str
 
 logger = structlog.get_logger(__name__)
 
-
 class TokenService:
-    """
-    Manages cryptographic JWT lifecycle, token rotation, and denylist verification via PostgreSQL.
-    """
+    """Manages JWT revocation (Redis) and refresh token rotation (PostgreSQL)."""
 
     @staticmethod
     async def is_jti_revoked(jti: Optional[str]) -> bool:
@@ -63,67 +60,43 @@ class TokenService:
 
     @staticmethod
     async def revoke_token_family(family_id: str, reason: str = "family_reuse_detected") -> None:
-        """
-        Revokes all refresh tokens belonging to a specific family ID.
-        """
+        """Revokes all refresh tokens belonging to a specific family ID."""
         if not family_id:
             return
-
         try:
-            session_factory = get_pg_session_factory()
-            async with session_factory() as session:
+            async with get_pg_session_factory()() as session:
                 async with session.begin():
-                    stmt = (
-                        update(RefreshToken)
-                        .where(RefreshToken.family_id == str(family_id))
-                        .values(revoked=True)
+                    await session.execute(
+                        update(RefreshToken).where(RefreshToken.family_id == str(family_id)).values(revoked=True)
                     )
-                    await session.execute(stmt)
             logger.warning("Token family revoked", family_id=family_id, reason=reason)
         except Exception as e:
             logger.error("Failed to revoke token family", family_id=family_id, error=str(e))
 
     @staticmethod
     async def revoke_all_user_tokens(user_id: str, reason: str = "user_revocation") -> None:
-        """
-        Revokes all active refresh tokens for a user.
-        """
+        """Revokes all active refresh tokens for a user."""
         try:
-            session_factory = get_pg_session_factory()
-            async with session_factory() as session:
+            async with get_pg_session_factory()() as session:
                 async with session.begin():
-                    stmt = (
-                        update(RefreshToken)
-                        .where(RefreshToken.user_id == str(user_id))
-                        .values(revoked=True)
+                    await session.execute(
+                        update(RefreshToken).where(RefreshToken.user_id == str(user_id)).values(revoked=True)
                     )
-                    await session.execute(stmt)
             logger.info("All user tokens revoked", user_id=user_id, reason=reason)
         except Exception as e:
             logger.error("Failed to revoke user tokens", user_id=user_id, error=str(e))
 
     @staticmethod
-    async def store_refresh_token(
-        raw_token: str,
-        user_id: str,
-        tenant_id: str,
-        family_id: str,
-        jti: str,
-    ) -> None:
-        """
-        Persists a newly issued refresh token in hashed form.
-        """
+    async def store_refresh_token(raw_token: str, user_id: str, family_id: str, jti: str) -> None:
+        """Persists a newly issued refresh token in hashed form."""
         try:
-            session_factory = get_pg_session_factory()
-            hashed = hash_token(raw_token)
             now = datetime.now(timezone.utc)
             exp = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-
-            async with session_factory() as session:
+            async with get_pg_session_factory()() as session:
                 async with session.begin():
-                    token_obj = RefreshToken(
+                    session.add(RefreshToken(
                         id=gen_uuid_str(),
-                        token_hash=hashed,
+                        token_hash=hash_token(raw_token),
                         user_id=str(user_id),
                         family_id=str(family_id),
                         jti=str(jti),
@@ -131,8 +104,7 @@ class TokenService:
                         revoked=False,
                         created_at=now,
                         expires_at=exp,
-                    )
-                    session.add(token_obj)
+                    ))
         except Exception as e:
             logger.error("Failed to store refresh token", user_id=user_id, error=str(e))
 
@@ -195,7 +167,7 @@ class TokenService:
             user = user_res.scalar_one_or_none()
 
             role = getattr(user, "role", None) or payload.get("role", "candidate")
-            roles = getattr(user, "roles", None) or [role]
+            roles = [role, "candidate"] if role in ("recruiter", "interviewer") else [role]
             tenant = getattr(user, "tenant_id", None) or tenant_id
 
             extra_claims = {
@@ -216,7 +188,6 @@ class TokenService:
         await TokenService.store_refresh_token(
             raw_token=new_refresh_token,
             user_id=user_id,
-            tenant_id=tenant,
             family_id=family_id,
             jti=new_jti,
         )

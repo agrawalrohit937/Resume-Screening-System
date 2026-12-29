@@ -388,7 +388,6 @@ sample_user_doc = {
     "hashed_password": hash_password("TestPass123!"),
     "total_resumes": 1,
     "total_ats_checks": 1,
-    "trusted_devices": [],
     "auth_methods": ["password"],
     "created_at": "2026-07-27T00:00:00Z",
     "updated_at": "2026-07-27T00:00:00Z",
@@ -404,7 +403,6 @@ sample_recruiter_doc = {
     "hashed_password": hash_password("RecruiterPass123!"),
     "total_resumes": 0,
     "total_ats_checks": 0,
-    "trusted_devices": [],
     "auth_methods": ["password"],
     "created_at": "2026-07-27T00:00:00Z",
     "updated_at": "2026-07-27T00:00:00Z",
@@ -420,7 +418,6 @@ sample_admin_doc = {
     "hashed_password": hash_password("AdminPass123!"),
     "total_resumes": 0,
     "total_ats_checks": 0,
-    "trusted_devices": [],
     "auth_methods": ["password"],
     "created_at": "2026-07-27T00:00:00Z",
     "updated_at": "2026-07-27T00:00:00Z",
@@ -573,6 +570,108 @@ def db_session():
     """Provides a fresh isolated MockAsyncSession instance for a test."""
     session = MockAsyncSession(items=[])
     yield session
+
+
+class _FakeRedisPipeline:
+    def __init__(self, store):
+        self._store = store
+        self._ops = []
+
+    def set(self, key, val, ex=None):
+        self._ops.append(("set", key, val))
+        return self
+
+    def setex(self, key, ttl, val):
+        self._ops.append(("set", key, val))
+        return self
+
+    def incr(self, key):
+        self._ops.append(("incr", key))
+        return self
+
+    def expire(self, key, ttl):
+        return self
+
+    def delete(self, *keys):
+        self._ops.append(("delete", keys))
+        return self
+
+    async def execute(self):
+        results = []
+        for op in self._ops:
+            if op[0] == "set":
+                self._store[op[1]] = op[2]
+                results.append(True)
+            elif op[0] == "incr":
+                cur = int(self._store.get(op[1], 0)) + 1
+                self._store[op[1]] = str(cur)
+                results.append(cur)
+            elif op[0] == "delete":
+                for k in op[1]:
+                    self._store.pop(k, None)
+                results.append(True)
+        return results
+
+
+class _FakeAsyncRedis:
+    def __init__(self):
+        self._store = {}
+
+    async def ping(self):
+        return True
+
+    async def get(self, key):
+        return self._store.get(key)
+
+    async def set(self, key, val, ex=None):
+        self._store[key] = val
+        return True
+
+    async def setex(self, key, ttl, val):
+        self._store[key] = val
+        return True
+
+    async def delete(self, *keys):
+        count = 0
+        for k in keys:
+            if k in self._store:
+                del self._store[k]
+                count += 1
+        return count
+
+    async def exists(self, key):
+        return 1 if key in self._store else 0
+
+    async def incr(self, key):
+        cur = int(self._store.get(key, 0)) + 1
+        self._store[key] = str(cur)
+        return cur
+
+    async def expire(self, key, ttl):
+        return True
+
+    async def eval(self, script, numkeys, *args):
+        return [1, 100, 0]
+
+    def pipeline(self):
+        return _FakeRedisPipeline(self._store)
+
+
+@pytest.fixture(autouse=True)
+def _mock_redis_client(monkeypatch):
+    import core.redis as redis_mod
+    from services.email_service import EmailService
+
+    async def _noop_send_otp(self, *args, **kwargs):
+        return True
+
+    monkeypatch.setattr(EmailService, "send_otp", _noop_send_otp)
+    prev = redis_mod._redis_client
+    redis_mod._redis_client = _FakeAsyncRedis()
+    try:
+        yield redis_mod._redis_client
+    finally:
+        redis_mod._redis_client = prev
 
 
 @pytest.fixture

@@ -47,17 +47,18 @@ def test_segment_jd_sections_boundary_detection():
 
 @pytest.mark.asyncio
 async def test_parse_jd_with_groq_structure(monkeypatch):
+    import json
     from services.jd_parser_service import parse_jd_with_groq
     from core.llm_client import groq_key_pool
 
     async def mock_execute(fn):
-        return {
+        return json.dumps({
             "role": "Software Development Engineer",
             "candidate_min_experience_years": 0,
             "is_fresher_eligible": True,
             "required_skills": ["Python", "SQL", "Data Structures & Algorithms"],
             "minimum_education": "Bachelor"
-        }
+        })
 
     monkeypatch.setattr(groq_key_pool, "execute_async_with_fallback", mock_execute)
 

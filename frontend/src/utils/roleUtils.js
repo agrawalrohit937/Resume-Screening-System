@@ -2,25 +2,21 @@ const VIEW_CONTEXT_KEY = 'careershala_view_context'
 const LEGACY_VIEW_CONTEXT_KEY = 'careerpilot_view_context'
 
 export function getNormalizedRoles(user) {
-  const userRolesArray = Array.isArray(user?.roles)
-    ? user.roles.map((r) => String(r).toLowerCase().trim()).filter(Boolean)
-    : []
-  const userRoles = [
-    ...userRolesArray,
-    user?.role ? String(user.role).toLowerCase().trim() : null,
-  ].filter(Boolean)
-
-  const isAdmin = userRoles.includes('platform_admin') || userRoles.includes('admin')
-  const isExecutive = userRoles.includes('executive') || userRoles.includes('exec')
-  const isRecruiter = userRoles.includes('recruiter')
-  const isInterviewer = userRoles.includes('interviewer')
+  const rawRole = String(user?.role || '').toLowerCase().trim()
+  const isAdmin = rawRole === 'platform_admin' || rawRole === 'admin'
+  const isExecutive = rawRole === 'executive' || rawRole === 'exec'
+  const isRecruiter = rawRole === 'recruiter'
+  const isInterviewer = rawRole === 'interviewer'
   const hasEmployerRole = isAdmin || isExecutive || isRecruiter || isInterviewer
-  const hasCandidateRole =
-    userRolesArray.includes('candidate') ||
-    (!user?.roles && String(user?.role || '').toLowerCase().trim() === 'candidate')
+  // Recruiters and Interviewers always have switchable Candidate access by default
+  const hasCandidateRole = rawRole === 'candidate' || isRecruiter || isInterviewer
+
+  const userRoles = hasCandidateRole && !rawRole.includes('candidate')
+    ? [rawRole, 'candidate']
+    : [rawRole || 'candidate']
 
   return {
-    userRolesArray,
+    userRolesArray: userRoles,
     userRoles,
     isAdmin,
     isExecutive,

@@ -493,10 +493,9 @@ class GamificationService:
                 .outerjoin(UserGamification, UserGamification.user_id == User.id)
                 .where(
                     and_(
-                        # 1. Role must be candidate
+                        # 1. Role must be candidate (includes recruiter/interviewer who also have candidate access)
                         or_(
-                            User.role == "candidate",
-                            func.cast(User.roles, String).ilike("%candidate%"),
+                            User.role.in_(["candidate", "recruiter", "interviewer"]),
                             User.role.is_(None),
                         ),
                         # 2. Status must be active (excludes pending_verification, suspended, inactive)
@@ -556,7 +555,6 @@ class GamificationService:
                 "avatar_url": avatar,
                 "profile_picture": avatar,
                 "display_picture": avatar,
-                "google_picture": avatar,
                 "linked_accounts": {},
                 "total_points": total_points,
                 "level_info": self._compute_level(total_points),

@@ -5,13 +5,13 @@ OTPService/OTPRepository dependency and the challenge-token pattern.
 """
 
 from datetime import datetime, timedelta, timezone
-import re
 
 import structlog
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 
 from typing import Any, Optional
 from api.deps import get_user_repo, get_otp_service, get_otp_repo
+from api.routes.auth_helpers import generate_tenant_id
 from core.config import settings
 from core.rate_limiter import rate_limit
 from core.security import (
@@ -68,74 +68,18 @@ async def signup(
             detail="An account with this email already exists.",
         )
 
-    # Resolve roles array
-    # Team Invites: Standard standalone RECRUITER or INTERVIEWER roles should only be assigned
-    # when an EXECUTIVE invites a team member from inside the dashboard via the Team Invites flow.
-    # [PLACEHOLDER: Team Invites flow endpoint /api/v1/tenants/invite-member will assign scoped
-    # single roles like RECRUITER or INTERVIEWER to invited teammates].
-
-    initial_role_input = payload.role.value if hasattr(payload.role, "value") else str(payload.role).lower()
-    requested_roles = [r.value if hasattr(r, "value") else str(r).lower() for r in payload.roles] if payload.roles else []
-
-    # Strict Security Guard: Never allow administrative roles to be self-assigned via public signup
-    FORBIDDEN_SIGNUP_ROLES = {"admin", "platform_admin"}
-    if initial_role_input in FORBIDDEN_SIGNUP_ROLES or any(r in FORBIDDEN_SIGNUP_ROLES for r in requested_roles):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrative roles cannot be self-assigned via public signup.",
-        )
-
-    if requested_roles:
-        roles_list = [r for r in requested_roles if r not in FORBIDDEN_SIGNUP_ROLES]
-    elif initial_role_input in ("employer", "recruiter", "executive", "exec"):
-        # Tenant creator / owner signup is strictly assigned EXECUTIVE role.
-        # Backend role inheritance automatically grants recruiter, hiring manager, and interviewer capabilities.
-        roles_list = [UserRole.EXECUTIVE.value]
-    elif initial_role_input and initial_role_input not in FORBIDDEN_SIGNUP_ROLES:
-        roles_list = [initial_role_input]
-    else:
-        roles_list = [UserRole.CANDIDATE.value]
-
-    if not roles_list:
-        roles_list = [UserRole.CANDIDATE.value]
-
-    primary_role = roles_list[0]
-
-    # Resolve tenant_id for enterprise accounts
-    is_enterprise = any(
-        r in ("executive", "exec", "employer", "recruiter", "interviewer")
-        for r in roles_list
-    )
-
-    resolved_tenant = "default"
-    if payload.tenant_id and payload.tenant_id.strip():
-        resolved_tenant = payload.tenant_id.strip()
-    elif payload.company_name and payload.company_name.strip():
-        slug = re.sub(r"[^a-zA-Z0-9_-]", "", payload.company_name.lower().replace(" ", "-")).strip("-")
-        resolved_tenant = slug or "default"
-    elif is_enterprise and "@" in email:
-        domain = email.split("@")[1].split(".")[0].lower()
-        common_domains = {"gmail", "yahoo", "hotmail", "outlook", "icloud", "proton", "mail", "aol"}
-        if domain not in common_domains:
-            resolved_tenant = domain
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Enterprise accounts must provide a company_name or tenant_id.",
-            )
+    # Public signup only permits CANDIDATE or EXECUTIVE (validated by SignupRequest).
+    primary_role = payload.role.value
+    resolved_tenant = generate_tenant_id(payload.role)
 
     if existing and not existing.email_verified:
         # Re-signup attempt with an unverified account — refresh password & resend OTP
         hashed_pwd = await hash_password_async(payload.password)
         await user_repo.update(str(existing.id), {
             "hashed_password": hashed_pwd,
-            "full_name": payload.full_name,
+            "full_name": payload.full_name.strip(),
             "role": primary_role,
-            "roles": roles_list,
             "tenant_id": resolved_tenant,
-            "phone": payload.phone,
-            "linkedin_url": payload.linkedin_url,
-            "github_username": payload.github_username,
         })
         await otp_service.issue(email, payload.full_name, OTPPurpose.SIGNUP_VERIFICATION)
         return OtpMessageResponse(message="Verification code sent to your email.", email=email)
@@ -145,13 +89,9 @@ async def signup(
     user_data = {
         "email": email,
         "hashed_password": hashed_pwd,
-        "full_name": payload.full_name,
+        "full_name": payload.full_name.strip(),
         "role": primary_role,
-        "roles": roles_list,
         "tenant_id": resolved_tenant,
-        "phone": payload.phone,
-        "linkedin_url": payload.linkedin_url,
-        "github_username": payload.github_username,
         "status": UserStatus.PENDING_VERIFICATION,
         "provider": AuthProvider.EMAIL,
         "email_verified": False,
@@ -163,7 +103,6 @@ async def signup(
                 "last_login": now,
             }
         },
-        "auth_method": "password",                           # DEPRECATED — backward compat
         "total_resumes": 0,
         "total_ats_checks": 0,
     }
@@ -172,7 +111,7 @@ async def signup(
     logger.info("New user pending verification", user_id=str(user.id), email=user.email)
 
     # Establish global CompanyProfile for the tenant if this is an Executive / Employer signup
-    if is_enterprise and resolved_tenant != "default":
+    if payload.role == UserRole.EXECUTIVE:
         c_name = (payload.company_name or "").strip() or resolved_tenant.replace("-", " ").title()
         from repositories.company_repo import CompanyRepository
         comp_repo = CompanyRepository()

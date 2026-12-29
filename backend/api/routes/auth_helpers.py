@@ -75,7 +75,6 @@ def user_to_public(user: UserModel) -> UserPublicResponse:
         created_at=user.created_at,
         provider=user.provider,
         email_verified=user.email_verified,
-        google_picture=user.google_picture,           # 🚨 DEPRECATED
         display_picture=user.display_picture,
         college=user.college,
         degree=user.degree,
@@ -93,8 +92,8 @@ def user_to_public(user: UserModel) -> UserPublicResponse:
         plan_updated_at=user.plan_updated_at,
         payment_history=raw_history,
         # ── NEW multi-provider fields ──────────────────────────────────────
-        auth_methods=user.auth_methods or ([user.auth_method] if user.auth_method else []),
-        last_login_method=user.last_login_method or user.auth_method,
+        auth_methods=user.auth_methods or [],
+        last_login_method=user.last_login_method,
         linked_accounts=user.linked_accounts or {},
         # ── Primary profile resume fields ──────────────────────────────────
         profile_resume_url=_sign_profile_resume_url(user.profile_resume_url),
@@ -106,10 +105,9 @@ def user_to_public(user: UserModel) -> UserPublicResponse:
 
 
 def build_token_response(user: UserModel) -> TokenResponse:
-    user_roles = [r.value if hasattr(r, "value") else str(r) for r in (user.roles or [user.role])]
     extra = {
-        "role": user.role.value if hasattr(user.role, "value") else str(user.role),
-        "roles": user_roles,
+        "role": user.role.value,
+        "roles": [r.value for r in user.roles],
         "tenant_id": user.tenant_id,
         "email": user.email,
     }
@@ -132,16 +130,22 @@ import asyncio
 import uuid
 from services.token_service import TokenService
 
+def generate_tenant_id(role: UserRole | str) -> str:
+    role_val = role.value if isinstance(role, UserRole) else str(role).lower()
+    if role_val == UserRole.EXECUTIVE.value:
+        return f"org_{uuid.uuid4().hex[:12]}"
+    return "default"
+
+
 async def build_and_persist_tokens(
     user: UserModel,
     user_repo: UserRepository,
 ) -> JSONResponse:
     """Builds tokens, persists the refresh token for rotation, registers with TokenService concurrently,
     and returns a JSONResponse with auth cookies already set."""
-    user_roles = [r.value if hasattr(r, "value") else str(r) for r in (user.roles or [user.role])]
     extra = {
-        "role": user.role.value if hasattr(user.role, "value") else str(user.role),
-        "roles": user_roles,
+        "role": user.role.value,
+        "roles": [r.value for r in user.roles],
         "tenant_id": user.tenant_id,
         "email": user.email,
     }
@@ -162,7 +166,6 @@ async def build_and_persist_tokens(
         TokenService.store_refresh_token(
             raw_token=token_data.refresh_token,
             user_id=str(user.id),
-            tenant_id=user.tenant_id or "default",
             family_id=family_id,
             jti="",
         ),
@@ -259,8 +262,6 @@ def build_new_user_data(
         "total_resumes": 0,
         "total_ats_checks": 0,
     }
-    # Set deprecated fields for backward compat
-    user_data["auth_method"] = provider
 
     if profile_picture:
         user_data["profile_picture"] = None   # never set profile_picture from OAuth
@@ -271,9 +272,6 @@ def build_new_user_data(
             "linked_at": now_iso,
             "last_login": now_iso,
         }
-        # Also keep google_picture for backward compat
-        if provider == "google":
-            user_data["google_picture"] = profile_picture
 
     # Apply extra fields (e.g. github_username, linkedin_url)
     user_data.update(extra)
@@ -347,35 +345,14 @@ async def link_or_create_user(
 
     picture = provider_data.get("picture")
 
-    r_val = str(role).lower() if role else "candidate"
-    if r_val in ("admin", "platform_admin"):
-        r_val = "candidate"
-    if r_val in ("employer", "recruiter", "executive", "exec"):
-        roles_list = [UserRole.EXECUTIVE.value]
-        primary_role = UserRole.EXECUTIVE.value
-    elif r_val and r_val not in ("admin", "platform_admin"):
-        roles_list = [r_val]
-        primary_role = r_val
-    else:
-        roles_list = [UserRole.CANDIDATE.value]
-        primary_role = UserRole.CANDIDATE.value
-
-    resolved_tenant = "default"
-    if any(r in ("executive", "exec", "employer", "recruiter") for r in roles_list) and "@" in email:
-        domain = email.split("@")[1].split(".")[0].lower()
-        common = {"gmail", "yahoo", "hotmail", "outlook", "icloud", "proton", "mail", "aol"}
-        if domain in common:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Employer accounts cannot be registered with personal email domains (@gmail, @yahoo, etc.). Please use your official company/work email.",
-            )
-        resolved_tenant = domain
+    r_val = str(role).lower() if role else UserRole.CANDIDATE.value
+    primary_role = UserRole.EXECUTIVE.value if r_val == UserRole.EXECUTIVE.value else UserRole.CANDIDATE.value
+    resolved_tenant = generate_tenant_id(primary_role)
 
     user_data: Dict[str, Any] = {
         "email": email.lower(),
         "full_name": full_name,
         "role": primary_role,
-        "roles": roles_list,
         "tenant_id": resolved_tenant,
         "status": UserStatus.ACTIVE,
         "provider": provider_enum_rev.get(provider, AuthProvider.EMAIL),
@@ -383,15 +360,10 @@ async def link_or_create_user(
         "auth_methods": [provider],
         "last_login_method": provider,
         "linked_accounts": {provider: linked_accounts_entry},
-        "auth_method": provider,         # DEPRECATED — backward compat
         "profile_picture": picture,      # ✅ Auto-set provider picture as default profile picture
         "total_resumes": 0,
         "total_ats_checks": 0,
     }
-
-    # Store picture for backward compat
-    if provider == "google" and picture:
-        user_data["google_picture"] = picture
 
     # Apply any additional user fields from the provider
     if provider == "github":

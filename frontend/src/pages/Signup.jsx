@@ -58,9 +58,6 @@ export default function Signup() {
         password: data.password,
         role: data.role,
         company_name: data.company_name || "",
-        phone: "",
-        linkedin_url: "",
-        github_username: ""
       }
 
       const res = await signup(payload)
@@ -361,7 +358,16 @@ export default function Signup() {
                   placeholder="••••••••"
                   aria-label="Password"
                   disabled={loading}
-                  {...register('password', { required: 'Password is required', minLength: { value: 6, message: 'Password must be at least 6 characters' } })}
+                  {...register('password', {
+                    required: 'Password is required',
+                    minLength: { value: 8, message: 'Password must be at least 8 characters' },
+                    maxLength: { value: 128, message: 'Password must be at most 128 characters' },
+                    validate: {
+                      hasUpper: (v) => /[A-Z]/.test(v) || 'Password must contain at least one uppercase letter',
+                      hasDigit: (v) => /\d/.test(v) || 'Password must contain at least one digit',
+                      hasSpecial: (v) => /[!@#$%^&*()_+\-=[\]{}|;':",./<>?]/.test(v) || 'Password must contain at least one special character',
+                    },
+                  })}
                   className={`h-[42px] sm:h-[44px] w-full rounded-xl border bg-white pl-11 pr-11 text-[13.5px] shadow-sm outline-none transition-all placeholder:text-slate-400 ${
                     errors.password
                       ? 'border-red-400 focus:ring-2 focus:ring-red-100'
