@@ -7,10 +7,9 @@ Portfolio API Routes — Resume auto-parsing, AI enhancer, portfolio CRUD, analy
 
 from datetime import datetime, timezone
 from typing import Optional
-import html
 import re
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, Request, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, Request, Query, status
 from pydantic import BaseModel
 import structlog
 
@@ -21,10 +20,7 @@ from core.config import settings
 from core.rate_limiter import rate_limit
 from core.security import decode_token
 from core.llm_client import groq_key_pool
-from schemas.portfolio_schema import (
-    ContactMessageSchema,
-    PortfolioProfileModel,
-)
+from schemas.portfolio_schema import PortfolioProfileModel
 from services.portfolio_service import (
     categorize_skills,
     sanitize_portfolio_skills,
@@ -35,7 +31,6 @@ from services.portfolio_service import (
     ai_extract_portfolio_from_resume,
     build_or_sync_user_portfolio,
 )
-from services.email_service import EmailService
 from services.cloudinary_service import upload_profile_picture
 from services.document_parser_service import document_parser
 
@@ -483,188 +478,3 @@ async def track_portfolio_event(
 async def get_portfolio_analytics(username: str, portfolio_repo: PortfolioRepository = Depends(get_portfolio_repo)):
     clean_username = username.strip().lower()
     return await portfolio_repo.get_analytics(clean_username)
-
-
-# ─── 7. Dynamic Contact Form Email Forwarder ──────────────────────────────────
-@router.post("/contact/{username}", summary="Securely forward recruiter message to candidate email")
-async def send_contact_message(
-    username: str,
-    msg: ContactMessageSchema,
-    bg_tasks: BackgroundTasks,
-    portfolio_repo: PortfolioRepository = Depends(get_portfolio_repo),
-):
-    clean_username = username.strip().lower()
-    profile = await portfolio_repo.get_by_username(clean_username, published_only=True)
-    if not profile or "email" not in profile:
-        raise HTTPException(status_code=404, detail="Candidate not found.")
-
-    target_email = profile["email"]
-    safe_candidate_name = html.escape(str(profile.get("full_name") or username))
-    safe_sender_name = html.escape(msg.sender_name)
-    safe_sender_email = html.escape(str(msg.sender_email), quote=True)
-    safe_subject = html.escape(msg.subject)
-    safe_message = html.escape(msg.message)
-    safe_company = html.escape(msg.company) if msg.company else ""
-
-    # Increment contact clicks / messages in analytics
-    await portfolio_repo.increment_counter(clean_username, "contact_clicks")
-
-    # Dispatch email in background task
-    async def _send_mail():
-        logger.info(
-            "Dispatching contact message to candidate",
-            to_email=target_email,
-            from_name=msg.sender_name,
-            from_email=msg.sender_email
-        )
-        try:
-            # We can use the existing EmailService if available
-            email_svc = EmailService()
-            subject = f"💼 [Recruiter Inquiry] {msg.subject} — CareerShala Portfolio"
-            candidate_name = safe_candidate_name
-            frontend_base = settings.FRONTEND_URL.rstrip('/')
-
-            body_html = f"""<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
-<head>
-  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recruiter message for {candidate_name}</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; padding: 48px 16px;">
-    <tr>
-      <td align="center">
-        <!--[if (gte mso 9)|(IE)]>
-        <table role="presentation" width="520" align="center" cellpadding="0" cellspacing="0" border="0">
-          <tr>
-            <td>
-        <![endif]-->
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 520px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-          
-          <!-- Brand Header -->
-          <tr>
-            <td style="padding: 36px 40px 24px 40px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td>
-                    <a href="{frontend_base}" target="_blank" style="text-decoration: none; display: inline-flex; align-items: center;">
-                      <img src="{frontend_base}/logo_t.png" alt="CareerShala" width="30" height="30" style="display: block; width: 30px; height: 30px; border: 0; vertical-align: middle;" />
-                      <span style="font-size: 18px; font-weight: 700; color: #0f172a; letter-spacing: -0.02em; margin-left: 10px; vertical-align: middle;">
-                        Career<span style="color: #2E9BDA;">Shala</span> Portfolios
-                      </span>
-                    </a>
-                  </td>
-                  <td align="right">
-                    <span style="font-size: 12px; font-weight: 600; color: #0284c7; background-color: #f0f9ff; padding: 4px 10px; border-radius: 6px;">
-                      Recruiter Inquiry
-                    </span>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Divider -->
-          <tr>
-            <td style="padding: 0 40px;">
-              <div style="border-top: 1px solid #f1f5f9;"></div>
-            </td>
-          </tr>
-
-          <!-- Hero Message -->
-          <tr>
-            <td style="padding: 32px 40px 24px 40px;">
-              <h1 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #0f172a; line-height: 1.3;">
-                New Opportunity Message
-              </h1>
-              <p style="margin: 0; font-size: 14px; color: #475569; line-height: 1.6;">
-                Hi <strong>{safe_candidate_name}</strong>, a recruiter or collaborator viewed your developer portfolio and sent you a message directly through CareerShala.
-              </p>
-            </td>
-          </tr>
-
-          <!-- Sender Details Card -->
-          <tr>
-            <td style="padding: 0 40px 24px 40px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px;">
-                <tr>
-                  <td style="padding-bottom: 8px; font-size: 13px; color: #64748b;">
-                    <strong>From:</strong> {safe_sender_name} &lt;<a href="mailto:{safe_sender_email}" style="color: #0284c7; text-decoration: none;">{safe_sender_email}</a>&gt;
-                  </td>
-                </tr>
-                {f'<tr><td style="padding-bottom: 8px; font-size: 13px; color: #64748b;"><strong>Company:</strong> {safe_company}</td></tr>' if safe_company else ''}
-                {f'<tr><td style="padding-bottom: 8px; font-size: 13px; color: #64748b;"><strong>Subject:</strong> {safe_subject}</td></tr>' if safe_subject else ''}
-              </table>
-            </td>
-          </tr>
-
-          <!-- Message Content Box -->
-          <tr>
-            <td style="padding: 0 40px 32px 40px;">
-              <div style="background-color: #ffffff; border-left: 3px solid #0284c7; padding: 16px 20px; margin: 0; font-size: 14px; color: #1e293b; line-height: 1.6; white-space: pre-wrap;">
-                {safe_message}
-              </div>
-            </td>
-          </tr>
-
-          <!-- CTA Button -->
-          <tr>
-            <td style="padding: 0 40px 36px 40px;" align="center">
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td align="center" style="background-color: #0f172a; border-radius: 8px;">
-                    <a href="mailto:{safe_sender_email}?subject=Re:%20{safe_subject}" target="_blank" style="display: inline-block; padding: 12px 28px; font-size: 14px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 8px;">
-                      Reply directly to {safe_sender_name} &rarr;
-                    </a>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Divider -->
-          <tr>
-            <td style="padding: 0 40px;">
-              <div style="border-top: 1px solid #f1f5f9;"></div>
-            </td>
-          </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="padding: 24px 40px 32px 40px;">
-              <p style="margin: 0; font-size: 12px; color: #94a3b8; line-height: 1.5;">
-                Sent via CareerShala Developer Portfolios (careershala.tech/portfolio/{username})
-              </p>
-            </td>
-          </tr>
-
-        </table>
-        <!--[if (gte mso 9)|(IE)]>
-            </td>
-          </tr>
-        </table>
-        <![endif]-->
-      </td>
-    </tr>
-  </table>
-</body>
-</html>"""
-
-            if hasattr(email_svc, 'send_email'):
-                await email_svc.send_email(
-                    to_email=target_email,
-                    subject=subject,
-                    html_content=body_html,
-                    reply_to_email=msg.sender_email,
-                    reply_to_name=msg.sender_name,
-                )
-        except Exception as e:
-            logger.error("Failed to forward contact email", error=str(e))
-
-    bg_tasks.add_task(_send_mail)
-
-    return {
-        "status": "success",
-        "message": f"Your message has been securely sent to {profile.get('full_name', 'the candidate')}."
-    }

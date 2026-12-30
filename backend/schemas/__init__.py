@@ -113,7 +113,6 @@ from schemas.portfolio_schema import (
     PortfolioEducation,
     PortfolioProfileModel,
     PortfolioAnalyticsModel,
-    ContactMessageSchema,
 )
 
 from schemas.otp_schema import (

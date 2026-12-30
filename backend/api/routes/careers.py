@@ -13,15 +13,13 @@ router = APIRouter()
 FOLDER_CAREER_RESUMES = f"{FOLDER_ROOT}/career_resumes"
 
 
-async def _background_send_email(app_id, full_name, email, role, linkedin_url, github_url, portfolio_url, cover_letter, resume_bytes, resume_filename):
+async def _background_send_email(app_id, full_name, email, role, portfolio_url, cover_letter, resume_bytes, resume_filename):
     try:
         email_service = EmailService()
         result = await email_service.send_career_application(
             applicant_name=full_name,
             applicant_email=email,
             role_title=role,
-            linkedin_url=linkedin_url,
-            github_url=github_url,
             portfolio_url=portfolio_url,
             cover_letter=cover_letter,
             resume_bytes=resume_bytes,
@@ -128,8 +126,6 @@ async def submit_career_application(
         full_name=clean_name,
         email=clean_email,
         role=clean_role,
-        linkedin_url=clean_linkedin,
-        github_url=clean_github,
         portfolio_url=clean_portfolio,
         cover_letter=clean_cover,
         resume_bytes=resume_bytes,

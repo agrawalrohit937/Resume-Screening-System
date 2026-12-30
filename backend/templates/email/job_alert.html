@@ -81,7 +81,66 @@
           <!-- ── JOB CARDS LIST ── -->
           <tr>
             <td class="email-content" style="padding: 0 4px 8px 4px;">
-              {{ job_cards_rendered | safe }}
+              {% for card in job_cards %}
+              <div style="background-color:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:18px 18px;margin-bottom:14px;box-shadow:0 1px 3px rgba(15,23,42,0.03);">
+                <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td valign="top" style="width:44px;padding-right:12px;">
+                      {% if card.logo_url %}
+                      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 auto;">
+                        <tr>
+                          <td style="width:42px;height:42px;text-align:center;vertical-align:middle;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;padding:0;">
+                            <img src="{{ card.logo_url }}" alt="{{ card.initial }}" width="40" height="40" style="display:block;margin:0 auto;width:40px;height:40px;border-radius:6px;object-fit:contain;border:0;outline:none;" />
+                          </td>
+                        </tr>
+                      </table>
+                      {% else %}
+                      <div style="width:42px;height:42px;border-radius:8px;background:linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);text-align:center;line-height:42px;color:#ffffff;font-size:16px;font-weight:700;">
+                        {{ card.initial }}
+                      </div>
+                      {% endif %}
+                    </td>
+                    <td valign="top" style="padding-right:10px;">
+                      <a href="{{ card.job_url }}" target="_blank" style="text-decoration:none;font-size:15px;font-weight:700;color:#0f172a;line-height:1.3;display:inline-block;">
+                        {{ card.title }}
+                      </a>
+                      <div style="font-size:13px;font-weight:500;color:#4b5563;margin-top:2px;">
+                        {{ card.company }}
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+
+                <div style="margin-top:12px;">
+                  {% for badge in card.badges %}
+                  <span style="display:inline-block;background-color:#f8fafc;border:1px solid #e2e8f0;color:#475569;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:500;margin-right:4px;">{{ badge }}</span>
+                  {% endfor %}
+                  {% if card.salary %}
+                  <span style="display:inline-block;background-color:#ecfdf5;border:1px solid #a7f3d0;color:#047857;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:600;margin-right:4px;">{{ card.salary }}</span>
+                  {% endif %}
+                </div>
+
+                {% if card.skills %}
+                <div style="margin-top:10px;">
+                  {% for skill in card.skills %}
+                  <span style="display:inline-block;padding:3px 8px;margin:2px 4px 2px 0;background-color:#f1f5f9;color:#334155;border-radius:4px;font-size:11px;font-weight:500;">{{ skill }}</span>
+                  {% endfor %}
+                </div>
+                {% endif %}
+
+                <div style="margin-top:14px;">
+                  <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td>
+                        <a href="{{ card.job_url }}" target="_blank" style="display:inline-block;background-color:#4F46E5;color:#ffffff;text-decoration:none;padding:9px 18px;border-radius:6px;font-size:12px;font-weight:600;box-shadow:0 1px 2px rgba(79,70,229,0.2);">
+                          View Role &amp; Apply &rarr;
+                        </a>
+                      </td>
+                    </tr>
+                  </table>
+                </div>
+              </div>
+              {% endfor %}
             </td>
           </tr>
 

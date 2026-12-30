@@ -28,7 +28,7 @@ from schemas.resume_schema import (
     ResumeUploadResponse, ResumeDetailResponse,
     ResumeListResponse, ResumeUpdateRequest,
 )
-from schemas.user_schema import UserModel
+from schemas.user_schema import UserModel, UserRole
 from repositories.resume_repo import ResumeRepository
 from repositories.user_repo import UserRepository
 from services.parser_service import ParserService
@@ -359,12 +359,18 @@ async def delete_resume(
 @router.get("/download/{filename}")
 async def download_resume_by_filename(
     filename: str,
+    current_user: UserModel = Depends(get_current_user),
     resume_repo: ResumeRepository = Depends(get_resume_repo),
 ):
     """Download/preview a resume file by its unique storage filename."""
     resume = await resume_repo.get_by_filename(filename)
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume file not found.")
+
+    is_owner = str(getattr(resume, "user_id", "")) == str(current_user.id)
+    is_staff = current_user.has_role(UserRole.RECRUITER, UserRole.INTERVIEWER, UserRole.EXECUTIVE)
+    if not is_owner and not is_staff:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to access this resume.")
 
     pid = getattr(resume, "cloudinary_public_id", None)
     if not pid and getattr(resume, "file_url", None) and "cloudinary.com" in resume.file_url:

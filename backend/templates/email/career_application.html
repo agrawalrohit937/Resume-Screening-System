@@ -100,7 +100,11 @@
                     Portfolio / Links
                   </td>
                   <td style="padding: 14px 0; font-size: 13px; color: #111827; border-bottom: 1px solid #f3f4f6;">
-                    {{ portfolio_html | safe }}
+                    {% if portfolio_url %}
+                      <a href="{{ portfolio_url if portfolio_url.startswith('http') else 'https://' ~ portfolio_url }}" target="_blank" style="color:#2563eb; text-decoration:none; font-weight:500;">{{ portfolio_url }}</a>
+                    {% else %}
+                      <span style="color:#9ca3af; font-style:italic;">Not provided</span>
+                    {% endif %}
                   </td>
                 </tr>
                 <tr>
@@ -108,7 +112,11 @@
                     Resume
                   </td>
                   <td style="padding: 14px 0; font-size: 13px; color: #111827;">
-                    {{ resume_status_html | safe }}
+                    {% if has_resume %}
+                      <span style="color:#16a34a; font-weight:600;">Attached ({{ resume_filename }})</span>
+                    {% else %}
+                      <span style="color:#9ca3af; font-style:italic;">No file attached</span>
+                    {% endif %}
                   </td>
                 </tr>
               </table>
@@ -121,8 +129,8 @@
               <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #9ca3af; margin-bottom: 10px;">
                 Cover Note
               </div>
-              <div style="background-color: #f9fafb; border-left: 3px solid #d1d5db; padding: 16px 20px; font-size: 14px; color: #374151; line-height: 1.6;">
-                {{ formatted_cover | safe }}
+              <div style="background-color: #f9fafb; border-left: 3px solid #d1d5db; padding: 16px 20px; font-size: 14px; color: #374151; line-height: 1.6; white-space: pre-line;">
+                {% if cover_letter %}{{ cover_letter }}{% else %}<span style="color:#9ca3af; font-style:italic;">No cover letter provided.</span>{% endif %}
               </div>
             </td>
           </tr>
