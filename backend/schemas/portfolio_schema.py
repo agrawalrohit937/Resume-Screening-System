@@ -107,12 +107,3 @@ class PortfolioAnalyticsModel(BaseModel):
     messages_received: int = 0
     last_visited: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-
-# ─── Contact Form Message ─────────────────────────────────────────────────────
-class ContactMessageSchema(BaseModel):
-    sender_name: str = Field(..., min_length=2, max_length=100)
-    sender_email: EmailStr
-    company: Optional[str] = Field(default=None, max_length=150)
-    subject: str = Field(..., min_length=2, max_length=150)
-    message: str = Field(..., min_length=5, max_length=2000)
-

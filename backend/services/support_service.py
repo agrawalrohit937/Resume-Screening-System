@@ -139,7 +139,6 @@ class SupportService:
 
         ticket = await self.ticket_repo.create(ticket_dict)
         response_time = self._get_response_time(user.plan)
-        notification_result: Dict[str, Any] = {"sent": False, "error": None}
 
         logger.info(
             "Support ticket saved successfully",
@@ -148,42 +147,9 @@ class SupportService:
             category=category,
         )
 
-        try:
-            logger.info(
-                "Dispatching support notification email",
-                ticket_id=ticket.ticket_id,
-                user_email=user.email,
-            )
-            notification_result = await self.email_service.send_support_ticket_notification(
-                ticket=ticket,
-                user=user,
-                metadata=metadata,
-                attachments=attachments or [],
-            )
-            if notification_result.get("sent"):
-                logger.info(
-                    "Support notification email completed",
-                    ticket_id=ticket.ticket_id,
-                    support_email=notification_result.get("to"),
-                )
-            else:
-                logger.error(
-                    "Support notification email failed",
-                    ticket_id=ticket.ticket_id,
-                    error=notification_result.get("error"),
-                )
-        except Exception as e:
-            notification_result = {"sent": False, "error": str(e)}
-            logger.exception(
-                "Support notification email raised an unexpected error",
-                ticket_id=ticket.ticket_id,
-                error=str(e),
-            )
-
         return {
             "ticket": ticket.model_dump(),
             "response_time": response_time,
-            "email_notification": notification_result,
         }
 
     async def get_user_tickets(
