@@ -3,7 +3,6 @@ import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   getPublicPortfolio,
   trackPortfolioEvent,
-  sendContactMessage
 } from '../services/portfolioApi';
 import toast from 'react-hot-toast';
 import { ShieldAlert, Globe } from 'lucide-react';
@@ -91,25 +90,25 @@ export default function PublicPortfolio() {
     }
   };
 
-  // Handle Contact Submit
-  const handleContactSubmit = async (e) => {
+  // Handle Contact Submit — direct email connection instead of server-side relay
+  const handleContactSubmit = (e) => {
     e.preventDefault();
     if (!contactForm.name || !contactForm.email || !contactForm.message) {
       toast.error('Please fill in all fields.');
       return;
     }
-    setSending(true);
-    const toastId = toast.loading('Transmitting message to candidate...');
-    try {
-      await sendContactMessage(username, contactForm);
-      toast.success('Message delivered successfully! 🚀', { id: toastId });
-      setContactForm({ name: '', email: '', message: '' });
-      trackPortfolioEvent(username, 'contact');
-    } catch (err) {
-      toast.error('Failed to send message. Please try again.', { id: toastId });
-    } finally {
-      setSending(false);
+    if (!profile?.email) {
+      toast.error('Direct email is not listed. Please connect via LinkedIn or GitHub.');
+      return;
     }
+    trackPortfolioEvent(username, 'contact');
+    const subject = encodeURIComponent(`Portfolio Inquiry from ${contactForm.name}`);
+    const body = encodeURIComponent(
+      `Hi ${profile.full_name || username},\n\n${contactForm.message}\n\nBest,\n${contactForm.name} (${contactForm.email})`
+    );
+    toast.success(`Please connect directly via email: ${profile.email}`, { duration: 6000 });
+    window.location.href = `mailto:${profile.email}?subject=${subject}&body=${body}`;
+    setContactForm({ name: '', email: '', message: '' });
   };
 
   // ── Loading Skeleton State ──

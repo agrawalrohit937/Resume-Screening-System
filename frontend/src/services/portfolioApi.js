@@ -73,16 +73,6 @@ export async function trackPortfolioEvent(username, eventType) {
 }
 
 /**
- * Send dynamic contact message to candidate
- * @param {string} username 
- * @param {Object} messageData 
- */
-export async function sendContactMessage(username, messageData) {
-  const response = await api.post(`/portfolio/contact/${username}`, messageData);
-  return response.data;
-}
-
-/**
  * Check slug/username availability in real-time
  * @param {string} slug 
  */
